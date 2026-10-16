@@ -17,6 +17,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 
+from lib.atomic_io import atomic_replace
 from lib.models import station_active_on
 from dashboard.deps import (
     OUTPUT_DIR,
@@ -137,7 +138,10 @@ def _save_cached_spec(key: str, b64: str) -> None:
         return
     try:
         _SPEC_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        (_SPEC_CACHE_DIR / f"{key}.png").write_bytes(base64.b64decode(b64))
+        # Atomic: handlers run in FastAPI's threadpool, so two requests can
+        # write and read the same key at once.
+        with atomic_replace(_SPEC_CACHE_DIR / f"{key}.png") as tmp:
+            tmp.write_bytes(base64.b64decode(b64))
     except OSError:
         pass  # missing cache is not an error; we'll just recompute next time
     _spec_save_counter += 1
@@ -276,7 +280,7 @@ def _find_mseed(day_dir: Path, network: str, station: str, channel: str) -> list
 
 # ── Single-trace endpoint ────────────────────────────────────────
 @router.get("/api/waveform")
-async def waveform(
+def waveform(
     network: str = Query(...),
     station: str = Query(...),
     channel: str = Query(default="EHZ"),
@@ -340,7 +344,7 @@ async def waveform(
 
 # ── All-stations endpoint for the Waveviewer tab ─────────────────
 @router.get("/api/waveforms/all")
-async def waveforms_all(
+def waveforms_all(
     start: str = Query(..., description="ISO 8601 start time"),
     end: str = Query(..., description="ISO 8601 end time"),
     channel: str = Query(default="EHZ"),
@@ -410,7 +414,7 @@ async def waveforms_all(
 
 # ── Event-window endpoints ───────────────────────────────────────
 @router.get("/api/event/{event_id}/waveforms")
-async def event_waveforms(
+def event_waveforms(
     event_id: str,
     channel: str = Query(default="EHZ"),
     window_before: float = Query(default=5.0, ge=0, le=60),
@@ -563,7 +567,7 @@ async def event_waveforms(
 
 
 @router.get("/api/event/{event_id}/waveforms/all")
-async def event_waveforms_all(
+def event_waveforms_all(
     event_id: str,
     channel: str = Query(default="EHZ"),
     window_before: float = Query(default=10.0, ge=0, le=120),
@@ -775,7 +779,7 @@ def _build_traces_for_window(
 
 # ── Helicorder (day drum plot) ───────────────────────────────────
 @router.get("/api/helicorder")
-async def helicorder(
+def helicorder(
     station: str = Query(...),
     date: str = Query(..., description="UTC calendar day, YYYY-MM-DD"),
     channel: str = Query(default="EHZ"),

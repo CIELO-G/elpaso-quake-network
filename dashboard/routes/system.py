@@ -235,7 +235,7 @@ async def logs(step_name: str, lines: int = Query(default=100, ge=1, le=5000)):
 
 # ── Disk usage ───────────────────────────────────────────────────
 @router.get("/api/disk")
-async def disk(request: Request):
+def disk(request: Request):
     entry = get_cached("disk", ttl=60.0)
     if entry:
         return etag_response(entry.data, entry.etag, request)

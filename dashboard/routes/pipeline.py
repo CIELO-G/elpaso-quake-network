@@ -433,7 +433,7 @@ async def pipeline_stop():
 
 # ── Per-station health (last 3 days of raw data coverage) ───────
 @router.get("/api/station_health")
-async def station_health():
+def station_health():
     stations_data = load_stations()
 
     day_dirs: list[Path] = []
@@ -526,7 +526,7 @@ def _station_day_counts(base: Path) -> dict[str, dict[str, int]]:
 
 
 @router.get("/api/data_completeness")
-async def data_completeness(request: Request):
+def data_completeness(request: Request):
     # Walks year/jday/file trees — at 14 stations × 365 days × 3 chan
     # = ~30k iterdir() calls. Cache 60s; new mseeds only land at ingest cadence.
     entry = get_cached("data_completeness", ttl=60.0)
@@ -558,7 +558,7 @@ async def data_completeness(request: Request):
 
 # ── Pick probability distribution ────────────────────────────────
 @router.get("/api/pick_quality")
-async def pick_quality(request: Request):
+def pick_quality(request: Request):
     # Walks + parses every picks CSV. Heavy. Cache 120s; new picks only
     # appear at detect cadence (per-day, hours apart).
     entry = get_cached("pick_quality", ttl=120.0)
@@ -599,7 +599,7 @@ async def pick_quality(request: Request):
 
 # ── Per-station daily pick counts (activity heatmap) ─────────────
 @router.get("/api/station_picks")
-async def station_picks(request: Request):
+def station_picks(request: Request):
     # Walks + parses every picks CSV. Heavy. Cache 120s (matches pick_quality).
     entry = get_cached("station_picks", ttl=120.0)
     if entry:

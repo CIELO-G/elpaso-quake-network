@@ -28,7 +28,7 @@ async def study_area_endpoint():
 
 
 @router.get("/api/station/{station}/detail")
-async def station_detail(station: str):
+def station_detail(station: str):
     """State-of-health for one station: recent per-day file coverage
     (raw, falling back to processed for pruned days) and the end time of
     its newest data.
