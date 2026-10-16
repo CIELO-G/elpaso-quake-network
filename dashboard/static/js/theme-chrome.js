@@ -190,6 +190,7 @@ function _menubarAction(action) {
     case 'reload':           location.reload(); break;
     case 'tab-overview':     switchTab('overview'); break;
     case 'tab-monitor':      switchTab('monitor'); break;
+    case 'tab-stations':     switchTab('stations'); break;
     case 'tab-pipeline':     switchTab('pipeline'); break;
     case 'tab-catalog':      switchTab('catalog'); break;
     case 'tab-waveviewer':   switchTab('waveviewer'); break;

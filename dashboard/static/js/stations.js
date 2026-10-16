@@ -1,0 +1,346 @@
+/* El Paso Seismic Monitor — stations.js
+ * Stations tab: the network as a managed asset list. A sortable grid of
+ * every station (active first, retired behind a filter) with health,
+ * data latency, 14-day coverage and recent pick counts, plus a detail
+ * drawer for the selected station with actions (map, helicorder).
+ *
+ * Data: /api/stations (metadata), /api/station_health (3-day status),
+ * /api/station_picks (picks per station per day), and
+ * /api/station/{sta}/detail (latency + 14-day coverage) fetched for the
+ * active stations with a small concurrency cap and cached for a minute.
+ * Add / retire actions will mount in #st-actions once the backend exposes
+ * routes for scripts/add_station.py.
+ *
+ * Classic script sharing one global scope with its siblings; no build step.
+ * Load order is fixed in index.html (definitions first, boot.js last).
+ */
+
+var stState = {
+  stations: [],          // /api/stations
+  health: {},            // station -> {status, files_recent, end_date}
+  picks: null,           // {stations, days, matrix}
+  detail: {},            // station -> detail payload
+  detailAt: 0,           // ms timestamp of the last detail sweep
+  loading: false,
+  filter: 'active',      // active | retired | all
+  search: '',
+  sortBy: 'status',
+  sortDir: 1,
+  selected: null,
+};
+var ST_DETAIL_TTL = 60000;
+var ST_RANK = { error: 0, unknown: 1, warning: 2, ok: 3, retired: 4 };
+var ST_LABEL = { ok: 'Online', warning: 'Intermittent', error: 'Offline', unknown: 'Unknown', retired: 'Retired' };
+var ST_PILL = { ok: 'h-ok', warning: 'h-warn', error: 'h-bad', unknown: 'h-bad', retired: 'retired' };
+
+function _stStatus(s) {
+  if (s.end_date) return 'retired';
+  var h = stState.health[s.station];
+  return h ? h.status : 'unknown';
+}
+
+// Sum of picks over the last n days for a station (0 when unknown).
+function _stPicks(station, nDays) {
+  var p = stState.picks;
+  if (!p) return null;
+  var i = p.stations.indexOf(station);
+  if (i < 0) return 0;
+  var row = p.matrix[i], sum = 0;
+  for (var k = Math.max(0, row.length - nDays); k < row.length; k++) sum += row[k] || 0;
+  return sum;
+}
+
+function _stLatency(station) {
+  var d = stState.detail[station];
+  return d ? d.latency_hours : null;
+}
+
+// Fetch station detail for a list of stations, at most `limit` in flight.
+function _stFetchDetails(stations, limit) {
+  var queue = stations.slice(), active = 0, done = 0;
+  return new Promise(function(resolve) {
+    if (!queue.length) { resolve(); return; }
+    function next() {
+      while (active < limit && queue.length) {
+        var sta = queue.shift();
+        active++;
+        (function(name) {
+          fetchJSON('/api/station/' + encodeURIComponent(name) + '/detail')
+            .then(function(d) { stState.detail[name] = d; })
+            .catch(function() {})
+            .then(function() {
+              active--; done++;
+              if (done % 3 === 0) renderStationsTable();   // progressive fill
+              if (!queue.length && active === 0) resolve(); else next();
+            });
+        })(sta);
+      }
+    }
+    next();
+  });
+}
+
+function loadStationsTab(force) {
+  if (stState.loading) return;
+  stState.loading = true;
+  var sweepDue = force || (Date.now() - stState.detailAt > ST_DETAIL_TTL);
+  Promise.all([
+    fetchJSON('/api/stations'),
+    fetchJSON('/api/station_health'),
+    sweepDue ? fetchJSON('/api/station_picks').catch(function() { return null; }) : Promise.resolve(stState.picks),
+  ]).then(function(r) {
+    stState.stations = r[0] || [];
+    stState.health = {};
+    (r[1] || []).forEach(function(h) { stState.health[h.station] = h; });
+    if (r[2]) stState.picks = r[2];
+    renderStationsTable();
+    if (stState.selected) renderStationDrawer(stState.selected);
+    if (sweepDue) {
+      stState.detailAt = Date.now();
+      var active = stState.stations.filter(function(s) { return !s.end_date; }).map(function(s) { return s.station; });
+      return _stFetchDetails(active, 4);
+    }
+  }).catch(function(err) {
+    document.getElementById('st-tbody').innerHTML = '<tr><td colspan="10" class="ov-empty" style="color:var(--red)">Failed to load stations: ' + esc(err.message || err) + '</td></tr>';
+  }).then(function() {
+    stState.loading = false;
+    renderStationsTable();
+    if (stState.selected) renderStationDrawer(stState.selected);
+  });
+}
+
+var ST_COLUMNS = [
+  { key: 'station',  label: 'Station',    cls: 'mono' },
+  { key: 'model',    label: 'Model',      cls: 'dim' },
+  { key: 'channels', label: 'Chan',       cls: 'dim mono' },
+  { key: 'status',   label: 'Status' },
+  { key: 'cov3',     label: 'Last 3 d',   num: true },
+  { key: 'latency',  label: 'Latency',    num: true },
+  { key: 'cov14',    label: 'Cover 14 d', num: true },
+  { key: 'picks7',   label: 'Picks 7 d',  num: true },
+  { key: 'start',    label: 'Since',      cls: 'mono dim' },
+  { key: 'end',      label: 'Retired',    cls: 'mono dim' },
+];
+
+function _stRows() {
+  var q = stState.search.toLowerCase();
+  return stState.stations.filter(function(s) {
+    var retired = !!s.end_date;
+    if (stState.filter === 'active' && retired) return false;
+    if (stState.filter === 'retired' && !retired) return false;
+    if (q && (s.network + '.' + s.station + ' ' + (s.model || '') + ' ' + (s.deployment || '')).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).map(function(s) {
+    var h = stState.health[s.station] || {};
+    var d = stState.detail[s.station];
+    return {
+      s: s,
+      status: _stStatus(s),
+      cov3: h.files_recent || 0,
+      latency: d ? d.latency_hours : null,
+      cov14: d ? d.days_covered : null,
+      picks7: _stPicks(s.station, 7),
+    };
+  }).sort(function(a, b) {
+    var k = stState.sortBy, dir = stState.sortDir, va, vb;
+    if (k === 'status') { va = ST_RANK[a.status]; vb = ST_RANK[b.status]; }
+    else if (k === 'station') { va = a.s.network + a.s.station; vb = b.s.network + b.s.station; }
+    else if (k === 'model' || k === 'channels') { va = a.s[k] || ''; vb = b.s[k] || ''; }
+    else if (k === 'start') { va = a.s.start_date || ''; vb = b.s.start_date || ''; }
+    else if (k === 'end') { va = a.s.end_date || ''; vb = b.s.end_date || ''; }
+    else { va = a[k]; vb = b[k]; }
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    if (va < vb) return -dir;
+    if (va > vb) return dir;
+    return (a.s.station < b.s.station) ? -1 : 1;
+  });
+}
+
+var _stHeaderBuilt = false;
+function renderStationsTable() {
+  var thead = document.getElementById('st-thead');
+  var tbody = document.getElementById('st-tbody');
+  if (!thead || !tbody) return;
+  if (!_stHeaderBuilt) {
+    thead.innerHTML = '<tr>' + ST_COLUMNS.map(function(c) {
+      return '<th class="sortable' + (c.num ? ' num' : '') + '" data-sort="' + c.key + '" title="Sort by ' + esc(c.label) + '">' + esc(c.label) + '<span class="sort-arrow">▼</span></th>';
+    }).join('') + '</tr>';
+    thead.addEventListener('click', function(ev) {
+      var th = ev.target.closest('th[data-sort]');
+      if (!th) return;
+      var k = th.getAttribute('data-sort');
+      if (stState.sortBy === k) stState.sortDir = -stState.sortDir; else { stState.sortBy = k; stState.sortDir = 1; }
+      renderStationsTable();
+    });
+    _stHeaderBuilt = true;
+  }
+  thead.querySelectorAll('th[data-sort]').forEach(function(th) {
+    var on = th.getAttribute('data-sort') === stState.sortBy;
+    th.classList.toggle('sorted', on);
+    th.querySelector('.sort-arrow').textContent = (on && stState.sortDir < 0) ? '▲' : '▼';
+  });
+
+  var rows = _stRows();
+  var nActive = stState.stations.filter(function(s) { return !s.end_date; }).length;
+  var nRetired = stState.stations.length - nActive;
+  document.getElementById('st-summary').textContent =
+    rows.length + ' shown · ' + nActive + ' active · ' + nRetired + ' retired';
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="' + ST_COLUMNS.length + '" class="ov-empty">' + (stState.stations.length ? 'No stations match.' : 'Loading…') + '</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(function(r) {
+    var s = r.s;
+    var sq = '';
+    for (var i = 0; i < 3; i++) sq += '<i class="' + (i < r.cov3 ? 'on' : '') + '"></i>';
+    var lat = r.latency == null ? (s.end_date ? '—' : '<span class="st-pending">…</span>')
+      : '<span class="' + _latencyClass(r.latency).cls + '">' + r.latency.toFixed(0) + ' h</span>';
+    var cov = r.cov14 == null ? (s.end_date ? '—' : '<span class="st-pending">…</span>') : r.cov14 + '<span class="ov-dim">/' + (stState.detail[s.station].days_window || 14) + '</span>';
+    return '<tr tabindex="0" data-sta="' + esc(s.station) + '" class="' + (s.end_date ? 'is-retired' : '') + (stState.selected === s.station ? ' is-selected' : '') + '">' +
+      '<td class="mono"><span class="ov-dim">' + esc(s.network) + '.</span>' + esc(s.station) + '</td>' +
+      '<td class="dim">' + esc(s.model || '—') + '</td>' +
+      '<td class="dim mono">' + esc(s.channels || '—') + '</td>' +
+      '<td><span class="pill pill-' + ST_PILL[r.status] + '">' + ST_LABEL[r.status] + '</span></td>' +
+      '<td class="num">' + (s.end_date ? '—' : '<span class="cov3" title="' + r.cov3 + ' of the last 3 days have data">' + sq + '</span>') + '</td>' +
+      '<td class="num">' + lat + '</td>' +
+      '<td class="num">' + cov + '</td>' +
+      '<td class="num">' + (r.picks7 == null ? '—' : r.picks7.toLocaleString()) + '</td>' +
+      '<td class="mono dim">' + esc(s.start_date || '—') + '</td>' +
+      '<td class="mono dim">' + esc(s.end_date || '—') + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+// ── Detail drawer ───────────────────────────────────────────────
+function selectStation(station) {
+  stState.selected = station;
+  renderStationsTable();
+  renderStationDrawer(station);
+  if (!stState.detail[station]) {
+    fetchJSON('/api/station/' + encodeURIComponent(station) + '/detail')
+      .then(function(d) { stState.detail[station] = d; if (stState.selected === station) { renderStationDrawer(station); renderStationsTable(); } })
+      .catch(function() {});
+  }
+}
+
+function _stDaysBars(days) {
+  var max = Math.max.apply(null, days.map(function(x) { return x.files; }).concat([1]));
+  return '<div class="sd-days st-days">' + days.map(function(x) {
+    var hpx = x.files > 0 ? Math.max(4, Math.round(28 * x.files / max)) : 2;
+    return '<span class="sd-bar' + (x.files === 0 ? ' sd-bar-empty' : '') + '" style="height:' + hpx + 'px" title="' + esc(x.date) + ': ' + x.files + ' file(s)"></span>';
+  }).join('') + '</div>';
+}
+
+function _stPicksSpark(station) {
+  var p = stState.picks;
+  if (!p) return '';
+  var i = p.stations.indexOf(station);
+  if (i < 0) return '<div class="ov-empty">No picks recorded.</div>';
+  var N = 30, row = p.matrix[i];
+  var tail = row.slice(Math.max(0, row.length - N));
+  var days = p.days.slice(Math.max(0, p.days.length - N));
+  var max = Math.max.apply(null, tail.concat([1]));
+  var total = tail.reduce(function(a, b) { return a + (b || 0); }, 0);
+  return '<div class="sd-days st-days st-picks">' + tail.map(function(v, k) {
+    var hpx = v > 0 ? Math.max(3, Math.round(28 * v / max)) : 2;
+    return '<span class="sd-bar' + (v ? '' : ' sd-bar-empty') + '" style="height:' + hpx + 'px" title="' + esc(days[k]) + ': ' + v + ' picks"></span>';
+  }).join('') + '</div>' +
+  '<div class="sd-days-label">picks per day · last ' + tail.length + ' processed days · ' + total.toLocaleString() + ' total</div>';
+}
+
+function renderStationDrawer(station) {
+  var el = document.getElementById('st-drawer');
+  if (!el) return;
+  var s = null;
+  for (var i = 0; i < stState.stations.length; i++) if (stState.stations[i].station === station) { s = stState.stations[i]; break; }
+  if (!s) { el.innerHTML = '<div class="ov-empty">Select a station.</div>'; return; }
+  var status = _stStatus(s);
+  var d = stState.detail[station];
+  var lat = d ? _latencyClass(d.latency_hours) : null;
+  function row(k, v) { return '<div class="detail-row"><span class="detail-label">' + k + '</span><span class="detail-value">' + v + '</span></div>'; }
+  var html = '';
+  html += '<div class="st-drawer-head">' +
+    '<div><div class="st-drawer-title mono">' + esc(s.network) + '.' + esc(s.station) + '</div>' +
+    '<div class="st-drawer-sub">' + esc(s.model || '') + (s.deployment ? ' · ' + esc(s.deployment) : '') + '</div></div>' +
+    '<span class="pill pill-' + ST_PILL[status] + '">' + ST_LABEL[status] + '</span>' +
+    '</div>';
+  html += '<div class="st-actions" id="st-actions">' +
+    '<button class="btn-sm" data-act="map">Show on map</button>' +
+    '<button class="btn-sm" data-act="heli">Helicorder</button>' +
+    '</div>';
+  html += row('Coordinates', '<span class="mono">' + s.latitude.toFixed(5) + ', ' + s.longitude.toFixed(5) + '</span>');
+  html += row('Elevation', s.elevation_m != null ? s.elevation_m + ' m' : '—');
+  html += row('Channels', '<span class="mono">' + esc((s.channel_codes || []).join(' ') || s.channels || '—') + '</span>');
+  html += row('Deployed', '<span class="mono">' + esc(s.start_date || '—') + '</span>' + (s.end_date ? ' <span class="ov-dim">→</span> <span class="mono">' + esc(s.end_date) + '</span>' : ''));
+  if (!s.end_date) {
+    html += row('Data latency', d ? '<b class="' + lat.cls + '">' + (d.latency_hours != null ? d.latency_hours + ' h (' + lat.label + ')' : lat.label) + '</b>' : '<span class="st-pending">…</span>');
+    html += row('Newest data', d && d.last_data_utc ? '<span class="mono">' + esc(d.last_data_utc.slice(0, 19).replace('T', ' ')) + ' UTC</span>' : '—');
+  }
+  if (d) {
+    html += '<div class="st-section"><div class="st-section-title">Raw files per day · ' + d.days_covered + '/' + d.days_window + ' days</div>' + _stDaysBars(d.days) + '</div>';
+  }
+  html += '<div class="st-section"><div class="st-section-title">Detections</div>' + _stPicksSpark(station) + '</div>';
+  el.innerHTML = html;
+}
+
+function openHelicorderFor(station) {
+  _heliPreselect = station;
+  switchTab('helicorder');
+  if (document.getElementById('heli-station').options.length) {
+    document.getElementById('heli-station').value = station;
+    loadHelicorder();
+  }
+}
+var _heliPreselect = null;
+
+// ── Wiring ──────────────────────────────────────────────────────
+(function wireStationsTab() {
+  var root = document.getElementById('tab-stations');
+  if (!root) return;
+  var tbody = document.getElementById('st-tbody');
+  tbody.addEventListener('click', function(ev) {
+    var tr = ev.target.closest('tr[data-sta]');
+    if (tr) selectStation(tr.getAttribute('data-sta'));
+  });
+  tbody.addEventListener('keydown', function(ev) {
+    var tr = ev.target.closest('tr[data-sta]'); if (!tr) return;
+    var k = ev.key, next = null;
+    if (k === 'ArrowDown') next = tr.nextElementSibling;
+    else if (k === 'ArrowUp') next = tr.previousElementSibling;
+    else if (k === 'Enter' || k === ' ') { selectStation(tr.getAttribute('data-sta')); ev.preventDefault(); return; }
+    else if (k === 'h' || k === 'H') { ev.preventDefault(); ev.stopPropagation(); openHelicorderFor(tr.getAttribute('data-sta')); return; }
+    if (next && next.hasAttribute('data-sta')) { next.focus(); next.scrollIntoView({ block: 'nearest' }); ev.preventDefault(); }
+  });
+  document.getElementById('st-drawer').addEventListener('click', function(ev) {
+    var b = ev.target.closest('button[data-act]');
+    if (!b || !stState.selected) return;
+    var sta = stState.selected;
+    if (b.getAttribute('data-act') === 'map') {
+      switchTab('monitor');
+      var entry = null;
+      Object.keys(stationMarkers).forEach(function(k) { if (k.split('.')[1] === sta) entry = stationMarkers[k]; });
+      if (entry) {
+        if (entry.data.end_date && !retiredVisible) document.getElementById('toggle-retired').click();
+        map.flyTo([entry.data.latitude, entry.data.longitude], 12);
+      }
+      openStationDetail(sta);
+    } else if (b.getAttribute('data-act') === 'heli') {
+      openHelicorderFor(sta);
+    }
+  });
+  var search = document.getElementById('st-search'), t = null;
+  search.addEventListener('input', function() {
+    clearTimeout(t);
+    t = setTimeout(function() { stState.search = search.value.trim(); renderStationsTable(); }, 150);
+  });
+  document.getElementById('st-filter').addEventListener('click', function(ev) {
+    var b = ev.target.closest('.seg-btn'); if (!b) return;
+    stState.filter = b.getAttribute('data-filter');
+    document.querySelectorAll('#st-filter .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+    renderStationsTable();
+  });
+  document.getElementById('st-refresh').addEventListener('click', function() { loadStationsTab(true); });
+})();

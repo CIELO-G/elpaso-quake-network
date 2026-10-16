@@ -26,6 +26,11 @@ function initHelicorderTab() {
     var active = sts.filter(function(s) { return !s.end_date; });
     var pref = active.filter(function(s) { return s.channels === 'HH?'; })[0] || active[0];
     if (pref) sel.value = pref.station;
+    if (typeof _heliPreselect !== 'undefined' && _heliPreselect) {
+      sel.value = _heliPreselect;
+      _heliPreselect = null;
+      loadHelicorder();
+    }
   }).catch(function() {});
   // Latest complete day: a day is processed 26 h after it starts + 2 h buffer.
   var d = new Date(Date.now() - 26 * 3600000);

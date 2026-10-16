@@ -55,7 +55,7 @@ if (typeof ResizeObserver !== 'undefined') {
 
 // ── Tab Navigation ──────────────────────────────────────────────
 var activeTab = 'overview';
-var tabDataLoaded = { overview: true, monitor: true, pipeline: true, catalog: false, waveviewer: false, helicorder: false };
+var tabDataLoaded = { overview: true, monitor: true, stations: false, pipeline: true, catalog: false, waveviewer: false, helicorder: false };
 
 function switchTab(tab) {
   if (tab === activeTab) return;
@@ -78,6 +78,9 @@ function switchTab(tab) {
     tabDataLoaded[tab] = true;
     if (tab === 'catalog') loadCatalogTable();
     if (tab === 'helicorder') initHelicorderTab();
+    if (tab === 'stations') loadStationsTab(true);
+  } else if (tab === 'stations') {
+    loadStationsTab(false);   // refresh health; re-sweeps latency once a minute
   }
 }
 
