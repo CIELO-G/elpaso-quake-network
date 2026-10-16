@@ -81,6 +81,7 @@ function _stFetchDetails(stations, limit) {
 }
 
 function loadStationsTab(force) {
+  if (typeof loadStationJobs === 'function') loadStationJobs(false);
   if (stState.loading) return;
   stState.loading = true;
   var sweepDue = force || (Date.now() - stState.detailAt > ST_DETAIL_TTL);
@@ -270,6 +271,7 @@ function renderStationDrawer(station) {
   html += '<div class="st-actions" id="st-actions">' +
     '<button class="btn-sm" data-act="map">Show on map</button>' +
     '<button class="btn-sm" data-act="heli">Helicorder</button>' +
+    (s.end_date ? '' : '<button class="btn-sm st-retire" data-act="retire" title="Set an end date (dry run first)">Retire…</button>') +
     '</div>';
   html += row('Coordinates', '<span class="mono">' + s.latitude.toFixed(5) + ', ' + s.longitude.toFixed(5) + '</span>');
   html += row('Elevation', s.elevation_m != null ? s.elevation_m + ' m' : '—');
@@ -329,6 +331,10 @@ var _heliPreselect = null;
       openStationDetail(sta);
     } else if (b.getAttribute('data-act') === 'heli') {
       openHelicorderFor(sta);
+    } else if (b.getAttribute('data-act') === 'retire') {
+      var meta = null;
+      for (var i = 0; i < stState.stations.length; i++) if (stState.stations[i].station === sta) meta = stState.stations[i];
+      openRetireModal(sta, meta ? meta.network : '');
     }
   });
   var search = document.getElementById('st-search'), t = null;

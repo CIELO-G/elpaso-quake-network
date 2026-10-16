@@ -205,8 +205,10 @@
       <button class="seg-btn" data-filter="all">All</button>
     </div>
     <button class="btn-sm" id="st-refresh" title="Re-read health and latency now">Refresh</button>
+    <button class="btn-sm btn-primary" id="st-add" title="Add a station to stations.json (dry run first)">Add station&hellip;</button>
     <div class="cat-right"><span class="cat-summary" id="st-summary"></span></div>
   </div>
+  <div class="st-jobs" id="st-jobs" hidden></div>
   <div class="st-layout">
     <div class="catalog-table-wrap st-table-wrap">
       <table class="catalog-table st-table">
@@ -215,6 +217,52 @@
       </table>
     </div>
     <aside class="panel st-drawer" id="st-drawer"><div class="ov-empty">Select a station for its state of health, coverage and detections.</div></aside>
+  </div>
+</div>
+
+<!-- Add station modal (station-admin.js) -->
+<div class="modal-overlay" id="station-add-modal">
+  <div class="modal-box sa-modal">
+    <h3>Add station</h3>
+    <p class="sa-intro">Validated and checked against the FDSN server first; nothing is written until you confirm the preview.</p>
+    <div class="sa-grid">
+      <label>Network<input type="text" id="sa-network" value="AM" maxlength="2" autocomplete="off" spellcheck="false"></label>
+      <label>Station<input type="text" id="sa-station" placeholder="R1234" maxlength="5" autocomplete="off" spellcheck="false"></label>
+      <label>Model<select id="sa-model">
+        <option value="RS3D">RS3D</option><option value="RS4D">RS4D</option><option value="RS1D">RS1D</option><option value="BROADBAND">Broadband</option>
+      </select></label>
+      <label>Latitude<input type="number" id="sa-lat" step="0.000001" placeholder="31.90"></label>
+      <label>Longitude<input type="number" id="sa-lon" step="0.000001" placeholder="-106.45"></label>
+      <label>Elevation (m)<input type="number" id="sa-elev" step="1" placeholder="1200"></label>
+      <label>First day with data<input type="date" id="sa-start"></label>
+      <label>Location<input type="text" id="sa-location" value="00" maxlength="2"></label>
+      <label>Sample rate<input type="number" id="sa-rate" value="100" step="1"></label>
+      <label>Channels <span class="sa-opt">optional</span><input type="text" id="sa-channels" placeholder="from model"></label>
+      <label id="sa-fdsn-row" hidden>FDSNWS URL <span class="sa-opt">non-AM</span><input type="url" id="sa-fdsn" placeholder="https://…"></label>
+    </div>
+    <div class="sa-result" id="sa-add-result" hidden></div>
+    <div class="sa-busy" id="sa-add-busy" hidden><span class="spinner"></span> <span id="sa-add-busy-text"></span></div>
+    <div class="modal-actions">
+      <button class="btn-modal-cancel" id="sa-add-cancel">Cancel</button>
+      <button class="btn-modal-cancel" id="sa-add-preview">Preview (dry run)</button>
+      <button class="btn-modal-start" id="sa-add-confirm" disabled title="Preview first">Add station</button>
+    </div>
+  </div>
+</div>
+
+<!-- Retire station modal (station-admin.js) -->
+<div class="modal-overlay" id="station-retire-modal">
+  <div class="modal-box sa-modal sa-modal-narrow">
+    <h3>Retire <span class="mono" id="sa-ret-name"></span></h3>
+    <p class="sa-intro">Sets the station’s end date. Its history stays in the catalog and archive; it is no longer ingested after that day.</p>
+    <label>Last day with data<input type="date" id="sa-ret-end"></label>
+    <div class="sa-result" id="sa-ret-result" hidden></div>
+    <div class="sa-busy" id="sa-ret-busy" hidden><span class="spinner"></span> Checking…</div>
+    <div class="modal-actions">
+      <button class="btn-modal-cancel" id="sa-ret-cancel">Cancel</button>
+      <button class="btn-modal-cancel" id="sa-ret-preview">Preview (dry run)</button>
+      <button class="btn-modal-start sa-danger" id="sa-ret-confirm" disabled title="Preview first">Retire station</button>
+    </div>
   </div>
 </div>
 
@@ -674,6 +722,7 @@
 <script src="/static/js/pipeline-control.js"></script>
 <script src="/static/js/overview.js"></script>
 <script src="/static/js/stations.js"></script>
+<script src="/static/js/station-admin.js"></script>
 <script src="/static/js/boot.js"></script>
 </body>
 </html>

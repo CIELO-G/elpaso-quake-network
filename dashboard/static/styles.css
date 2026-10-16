@@ -1315,6 +1315,49 @@
   .st-days { height: 30px; margin-top: .25rem; }
   .st-picks .sd-bar { background: var(--blue); }
   .pill-retired { color: var(--muted); }
+  .st-actions .st-retire { flex: 0 0 auto; color: var(--red); border-color: var(--red); }
+  .st-actions .st-retire:hover:not(:disabled) { background: var(--red); color: #fff; }
+  .st-jobs { margin: 0 0 .5rem; display: flex; flex-direction: column; gap: .3rem; }
+  .st-jobs[hidden] { display: none; }
+  .st-job { display: flex; align-items: center; gap: .6rem; font-size: var(--text-xs); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: var(--radius-md); padding: .35rem .6rem; }
+  .st-job-done { border-left-color: var(--green); }
+  .st-job-failed { border-left-color: var(--red); }
+  .st-job .spinner { width: 10px; height: 10px; }
+  .sa-log { margin-left: auto; font-size: var(--text-2xs); }
+  .sa-log pre { max-height: 10rem; overflow: auto; font-size: var(--text-2xs); margin-top: .3rem; background: var(--canvas-bg); padding: .4rem; border-radius: var(--radius-sm); }
+
+  /* station admin modals */
+  .sa-modal { max-width: 560px; width: min(560px, calc(100vw - 2rem)); }
+  .sa-modal-narrow { max-width: 420px; }
+  .sa-intro { font-size: var(--text-xs); color: var(--muted); margin: -.25rem 0 .5rem; line-height: 1.5; }
+  .sa-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem .6rem; }
+  .sa-grid label { margin: .2rem 0 0; }
+  .sa-grid label[hidden] { display: none; }
+  .sa-modal input[type="text"], .sa-modal input[type="number"], .sa-modal input[type="url"], .sa-modal input[type="date"], .sa-modal select {
+    width: 100%; padding: .3rem .4rem; font-size: var(--text-sm); font-family: inherit;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: .1rem;
+  }
+  .sa-modal input:focus-visible, .sa-modal select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .sa-opt { color: var(--muted); font-weight: 400; text-transform: none; font-size: var(--text-2xs); }
+  .sa-result { margin-top: .6rem; border: 1px solid var(--border); border-left-width: 3px; border-radius: var(--radius-md); padding: .5rem .6rem; font-size: var(--text-xs); max-height: 40vh; overflow: auto; }
+  .sa-result[hidden] { display: none; }
+  .sa-result-ok { border-left-color: var(--green); }
+  .sa-result-warn { border-left-color: var(--amber); }
+  .sa-result-bad { border-left-color: var(--red); }
+  .sa-head { font-weight: 700; text-transform: uppercase; letter-spacing: .05em; font-size: var(--text-2xs); color: var(--muted); margin-bottom: .3rem; }
+  .sa-entry .detail-row { font-size: var(--text-xs); }
+  .sa-ok { color: var(--green); margin-top: .35rem; }
+  .sa-warn { margin: .35rem 0 0 1rem; color: var(--amber); }
+  .sa-warn li { margin: .1rem 0; }
+  .sa-err { color: var(--red); }
+  .sa-note { margin-top: .4rem; color: var(--muted); line-height: 1.45; }
+  .sa-busy { display: flex; align-items: center; gap: .4rem; margin-top: .5rem; font-size: var(--text-xs); color: var(--muted); }
+  .sa-busy[hidden] { display: none; }
+  .modal-actions .sa-danger { background: var(--red); border-color: var(--red); }
+  .modal-actions button:disabled { opacity: .45; cursor: default; }
+  .toast-ok { border-color: var(--green); border-left-color: var(--green); }
+  .toast-bad { border-color: var(--red); border-left-color: var(--red); }
+  .toast-warn { border-color: var(--amber); border-left-color: var(--amber); }
   .pill-retired::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
 
   /* pipeline tab layout */
