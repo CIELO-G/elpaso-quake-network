@@ -481,6 +481,12 @@
     <input type="number" id="wv-fmin" placeholder="Hz" min="1" max="50" step="1" style="width:4rem" />
     <label>Fmax</label>
     <input type="number" id="wv-fmax" placeholder="Hz" min="1" max="50" step="1" style="width:4rem" />
+    <div class="seg" role="group" aria-label="Filter presets" id="wv-filter-presets" title="Band-pass presets (Hz)">
+      <button class="seg-btn" data-f="">Raw</button>
+      <button class="seg-btn" data-f="1,20">1&ndash;20</button>
+      <button class="seg-btn" data-f="2,10">2&ndash;10</button>
+      <button class="seg-btn" data-f="5,15">5&ndash;15</button>
+    </div>
     <label style="font-size:.7rem;cursor:pointer"><input type="checkbox" id="wv-spectrogram"> Spectrogram</label>
     <button class="btn-sm btn-primary" id="wv-load">Load Waveforms</button>
     <span id="wv-summary" style="margin-left:auto;font-size:.65rem;color:var(--muted)"></span>
@@ -591,6 +597,12 @@
     <input type="number" id="rv-fmin" placeholder="Hz" min="1" max="50" step="1" />
     <label>Fmax</label>
     <input type="number" id="rv-fmax" placeholder="Hz" min="1" max="50" step="1" />
+    <div class="seg" role="group" aria-label="Filter presets" id="rv-filter-presets" title="Band-pass presets (Hz)">
+      <button class="seg-btn" data-f="">Raw</button>
+      <button class="seg-btn" data-f="1,20">1&ndash;20</button>
+      <button class="seg-btn" data-f="2,10">2&ndash;10</button>
+      <button class="seg-btn" data-f="5,15">5&ndash;15</button>
+    </div>
     <button class="btn-sm btn-primary" id="rv-reload">Reload</button>
     <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="rv-spectrogram"> Spectrogram</label>
     <label class="rv-group-label">Pick mode</label>
@@ -599,12 +611,15 @@
       <button class="seg-btn pick-mode-btn" data-mode="addS" title="Add S pick (S)">Add S</button>
       <button class="seg-btn pick-mode-btn" data-mode="delete" title="Delete pick (D)">Delete</button>
       <button class="seg-btn pick-mode-btn" data-mode="drag" title="Drag pick (G)">Drag</button>
+      <button class="seg-btn pick-mode-btn" data-mode="zoom" title="Drag a span to zoom; click for 2x (Z). Ctrl+wheel zooms in any mode.">Zoom</button>
     </div>
+    <span class="rv-zoom-readout" id="rv-zoom" title="Shared time window across all traces">full window</span>
+    <button class="btn-sm" id="rv-zoom-reset" disabled title="Fit the whole window (0 or Esc)">Fit</button>
     <div class="seg" role="group" aria-label="History">
       <button class="seg-btn" id="rv-undo" disabled title="Undo (Ctrl+Z)">&#8630; Undo</button>
       <button class="seg-btn" id="rv-redo" disabled title="Redo (Ctrl+Y)">&#8631; Redo</button>
     </div>
-    <span class="rv-key-hint" title="Keyboard shortcuts (see Help)">P S D G R &middot; ^Z ^Y &middot; c x n Esc</span>
+    <span class="rv-key-hint" title="Keyboard shortcuts (see Help)">P S D G Z R &middot; + &minus; 0 &larr; &rarr; &middot; ^Z ^Y &middot; c x n Esc</span>
   </div>
   <div class="review-body-wrapper">
     <div class="review-body" id="rv-body">

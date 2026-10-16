@@ -24,6 +24,8 @@ var reviewState = {
   dragCanvas: null,
   undoStack: [],
   redoStack: [],
+  view: null,          // shared zoom window {start, end} in epoch seconds; null = full
+  zoomDrag: null,      // {canvas, x0} while dragging a zoom span
 };
 
 // ── Cursor crosshair + live time readout ────────────────────────
@@ -96,16 +98,102 @@ function _drawCursorCrosshair(canvas, trace, clientX) {
   ctx.textBaseline = 'alphabetic';  // restore default for any later drawing
 }
 
-// Time-window helper used by draw + click-to-time conversion. Always the
-// trace's natural extent — wheel zoom was tried and pulled (it desyncs the
-// pre-rendered spectrograms below the waveforms). Kept as a function so
-// the draw / pick code paths have one definition of "the window" if zoom
-// is ever revisited via a different mechanism.
+// Time-window helper used by draw + click-to-time conversion. One
+// definition of "the window" for every code path: the trace's natural
+// extent, or the shared zoom window (reviewState.view) when set. The
+// spectrograms stay in sync because _paintSpectrogram crops the
+// pre-rendered image to the same window instead of re-rendering it.
 function _getTraceView(trace) {
   var tStart = parseTimeStr(trace.starttime);
   var sr = trace.sampling_rate || 100;
   var tEnd = tStart + (trace.data ? trace.data.length / sr : 0);
+  var v = reviewState.view;
+  if (v && v.end > v.start) return { start: v.start, end: v.end, dur: v.end - v.start, fullStart: tStart, fullEnd: tEnd };
   return { start: tStart, end: tEnd, dur: tEnd - tStart, fullStart: tStart, fullEnd: tEnd };
+}
+
+// ── Zoom / pan: one window shared by every trace ────────────────
+var RV_MIN_WINDOW = 0.25;   // seconds; ~2.5 ms per pixel on a 1000 px canvas
+
+function _rvFullExtent() {
+  var s = Infinity, e = -Infinity;
+  reviewState.traces.forEach(function(tr) {
+    if (!tr.data || !tr.data.length || !tr.starttime) return;
+    var a = parseTimeStr(tr.starttime), b = a + tr.data.length / (tr.sampling_rate || 100);
+    if (a < s) s = a;
+    if (b > e) e = b;
+  });
+  return (s < e) ? { start: s, end: e } : null;
+}
+
+function _rvCurrentView() {
+  return reviewState.view || _rvFullExtent();
+}
+
+function rvSetView(start, end) {
+  var full = _rvFullExtent();
+  if (!full) return;
+  var dur = Math.max(RV_MIN_WINDOW, Math.min(end - start, full.end - full.start));
+  if (start < full.start) start = full.start;
+  if (start + dur > full.end) start = full.end - dur;
+  if (dur >= (full.end - full.start) - 1e-6) reviewState.view = null;
+  else reviewState.view = { start: start, end: start + dur };
+  _rvScheduleRedraw();
+  _rvUpdateZoomReadout();
+}
+
+// Zoom by `factor` (<1 in, >1 out) keeping `timeSec` under the cursor.
+function rvZoomAt(timeSec, factor) {
+  var v = _rvCurrentView();
+  if (!v) return;
+  var dur = v.end - v.start;
+  var frac = (timeSec - v.start) / dur;
+  var nd = dur * factor;
+  rvSetView(timeSec - frac * nd, timeSec - frac * nd + nd);
+}
+
+function rvPan(fracOfWindow) {
+  var v = _rvCurrentView();
+  if (!v || !reviewState.view) return;
+  var d = (v.end - v.start) * fracOfWindow;
+  rvSetView(v.start + d, v.end + d);
+}
+
+function rvResetView() {
+  reviewState.view = null;
+  _rvScheduleRedraw();
+  _rvUpdateZoomReadout();
+}
+
+var _rvRedrawPending = false;
+function _rvScheduleRedraw() {
+  if (_rvRedrawPending) return;
+  _rvRedrawPending = true;
+  requestAnimationFrame(function() {
+    _rvRedrawPending = false;
+    redrawAllReviewCanvases();
+    reviewState.traces.forEach(function(tr) {
+      if (!tr._specCanvas) return;
+      var staPicks = reviewState.picks.filter(function(p) { return p.station === tr.station && p.network === tr.network; });
+      drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, staPicks);
+    });
+  });
+}
+
+function _rvUpdateZoomReadout() {
+  var el = document.getElementById('rv-zoom');
+  var btn = document.getElementById('rv-zoom-reset');
+  if (!el) return;
+  var v = reviewState.view;
+  if (!v) { el.textContent = 'full window'; if (btn) btn.disabled = true; return; }
+  var d = v.end - v.start;
+  el.textContent = (d >= 10 ? d.toFixed(0) : d >= 1 ? d.toFixed(1) : d.toFixed(2)) + ' s window';
+  if (btn) btn.disabled = false;
+}
+
+function _rvSyncModeClass() {
+  var body = document.getElementById('rv-body');
+  if (body) body.classList.toggle('mode-zoom', reviewState.pickMode === 'zoom');
 }
 
 // Choose a "nice" tick interval (1/2/5 × 10^n) targeting ~6-8 ticks.
@@ -147,6 +235,8 @@ function openReviewMode(eventId) {
   reviewState.picksModified = false;
   reviewState.undoStack = [];
   reviewState.redoStack = [];
+  reviewState.view = null;
+  _rvUpdateZoomReadout();
   document.getElementById('rv-save').disabled = true;
   document.getElementById('rv-results').style.display = 'none';
   document.getElementById('rv-unsaved-dot').classList.remove('active');
@@ -182,6 +272,8 @@ function updateReviewTitleBadge() {
 function loadReviewWaveforms() {
   var body = document.getElementById('rv-body');
   body.innerHTML = '<div class="empty-state">Loading all station waveforms...</div>';
+  reviewState.view = null;     // a new before/after window invalidates the zoom
+  _rvUpdateZoomReadout();
   updateReviewTitleBadge();
 
   var channel = document.getElementById('rv-channel').value;
@@ -657,12 +749,39 @@ function drawSpectrogramCanvas(canvas, trace, eventTime, picks) {
 
   if (!trace.spectrogram_b64) return;
 
-  var img = new Image();
-  img.onload = function() {
-    // Shift spectrogram left by ~2s to align STFT centers with waveform
-    var dur = trace.data.length / (trace.sampling_rate || 100);
-    var shiftPx = (0.5 / dur) * cssW;
-    ctx.drawImage(img, shiftPx, 0, cssW, cssH);
+  // Decode once per trace; later calls (zoom, pick edits) paint synchronously.
+  if (!trace._specImg || trace._specImgSrc !== trace.spectrogram_b64) {
+    var im = new Image();
+    trace._specImg = im;
+    trace._specImgSrc = trace.spectrogram_b64;
+    // Paint whichever canvas the trace owns by the time the image decodes
+    // (a reload may have replaced the one this call was given).
+    im.onload = function() { drawSpectrogramCanvas(trace._specCanvas || canvas, trace, eventTime, picks); };
+    im.src = 'data:image/png;base64,' + trace.spectrogram_b64;
+    return;
+  }
+  if (trace._specImg.complete && trace._specImg.naturalWidth) {
+    _paintSpectrogram(ctx, trace._specImg, trace, eventTime, picks, cssW, cssH);
+  }
+}
+
+function _paintSpectrogram(ctx, img, trace, eventTime, picks, cssW, cssH) {
+  {
+    ctx.clearRect(0, 0, cssW, cssH);
+    var view = _getTraceView(trace);
+    var full = view.fullEnd - view.fullStart;
+    // Image pixel x maps to time fullStart + 0.5 s + (x / imgW) * full: the
+    // STFT centre offset the server bakes in (previously drawn as a 0.5 s
+    // shift of the whole image). Crop the source rect to the visible window.
+    var imgW = img.naturalWidth, imgH = img.naturalHeight;
+    function tToImgX(t) { return ((t - view.fullStart - 0.5) / full) * imgW; }
+    var sx0 = tToImgX(view.start), sx1 = tToImgX(view.end);
+    var cx0 = Math.max(0, sx0), cx1 = Math.min(imgW, sx1);
+    if (cx1 > cx0) {
+      var dx0 = ((cx0 - sx0) / (sx1 - sx0)) * cssW;
+      var dx1 = ((cx1 - sx0) / (sx1 - sx0)) * cssW;
+      ctx.drawImage(img, cx0, 0, cx1 - cx0, imgH, dx0, 0, dx1 - dx0, cssH);
+    }
 
     // Frequency axis labels (right edge, with padding to avoid clipping).
     // Translucent black on light, translucent white on dark so the labels
@@ -687,13 +806,10 @@ function drawSpectrogramCanvas(canvas, trace, eventTime, picks) {
     // Draw pick lines on spectrogram (same time mapping as waveform)
     var picksToShow = picks || (trace.picks || []);
     if (picksToShow.length > 0 && trace.starttime) {
-      var tStart = parseTimeStr(trace.starttime);
-      var n = trace.data.length;
-      var dur = n / (trace.sampling_rate || 100);
       picksToShow.forEach(function(pick) {
         if (!pick.time) return;
         var pickT = parseTimeStr(pick.time);
-        var frac = (pickT - tStart) / dur;
+        var frac = (pickT - view.start) / view.dur;
         if (frac < 0 || frac > 1) return;
         var px = frac * cssW;
         var color = pick.phase === 'P' ? '#ef4444' : '#22c55e';
@@ -710,11 +826,8 @@ function drawSpectrogramCanvas(canvas, trace, eventTime, picks) {
 
     // Draw origin time line
     if (eventTime) {
-      var tStart2 = parseTimeStr(trace.starttime);
-      var n2 = trace.data.length;
-      var dur2 = n2 / (trace.sampling_rate || 100);
       var originT = parseTimeStr(eventTime);
-      var frac2 = (originT - tStart2) / dur2;
+      var frac2 = (originT - view.start) / view.dur;
       if (frac2 >= 0 && frac2 <= 1) {
         ctx.strokeStyle = _isLightTheme() ? '#334155' : '#ffffff';
         ctx.lineWidth = 1.5;
@@ -726,8 +839,7 @@ function drawSpectrogramCanvas(canvas, trace, eventTime, picks) {
         ctx.setLineDash([]);
       }
     }
-  };
-  img.src = 'data:image/png;base64,' + trace.spectrogram_b64;
+  }
 }
 
 function redrawTraceCanvases(canvas, trace) {
@@ -897,10 +1009,42 @@ function attachCanvasEvents(canvas, trace) {
         reviewState.dragCanvas = canvas;
         canvas.style.cursor = 'grabbing';
       }
+    } else if (mode === 'zoom') {
+      reviewState.zoomDrag = { canvas: canvas, x0: e.clientX, x1: e.clientX };
+      e.preventDefault();
     }
   });
 
+  // Ctrl/Cmd + wheel (also trackpad pinch) zooms about the cursor;
+  // Shift + wheel or a horizontal wheel pans. A plain wheel still scrolls
+  // the trace list, which is what most of the body is.
+  canvas.addEventListener('wheel', function(e) {
+    var horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      rvZoomAt(canvasToTime(canvas, e.clientX, trace), e.deltaY > 0 ? 1.25 : 0.8);
+    } else if (e.shiftKey || horizontal) {
+      if (!reviewState.view) return;
+      e.preventDefault();
+      var d = horizontal ? e.deltaX : e.deltaY;
+      rvPan(Math.max(-0.5, Math.min(0.5, d / 600)));
+    }
+  }, { passive: false });
+
   canvas.addEventListener('mousemove', function(e) {
+    if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) {
+      reviewState.zoomDrag.x1 = e.clientX;
+      if (canvas.classList.contains('spectrogram-canvas')) return;
+      drawReviewCanvas(canvas, trace);
+      var rect = canvas.getBoundingClientRect();
+      var W = canvas.width / (window.devicePixelRatio || 1);
+      var a = ((reviewState.zoomDrag.x0 - rect.left) / rect.width) * W;
+      var b = ((e.clientX - rect.left) / rect.width) * W;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'rgba(37, 99, 235, 0.15)';
+      ctx.fillRect(Math.min(a, b), 0, Math.abs(b - a), canvas.height / (window.devicePixelRatio || 1) - AXIS_BAND_H);
+      return;
+    }
     if (reviewState.pickMode === 'drag' && reviewState.dragPick && reviewState.dragCanvas === canvas) {
       var t = canvasToTime(canvas, e.clientX, trace);
       reviewState.dragPick.pick.time = timeToIso(t);
@@ -918,6 +1062,7 @@ function attachCanvasEvents(canvas, trace) {
     // pick-drag (the existing behavior — cancel the drag if the cursor
     // leaves the canvas, since we can't tell where they're letting go).
     _activeCrosshair = null;
+    if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) reviewState.zoomDrag = null;
     if (reviewState.dragPick && reviewState.dragCanvas === canvas) {
       reviewState.dragPick = null;
       reviewState.dragCanvas = null;
@@ -930,6 +1075,17 @@ function attachCanvasEvents(canvas, trace) {
   });
 
   canvas.addEventListener('mouseup', function(e) {
+    if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) {
+      var z = reviewState.zoomDrag;
+      reviewState.zoomDrag = null;
+      if (Math.abs(e.clientX - z.x0) < 4) {
+        rvZoomAt(canvasToTime(canvas, e.clientX, trace), 0.5);     // click: 2x in
+      } else {
+        var t0 = canvasToTime(canvas, z.x0, trace), t1 = canvasToTime(canvas, e.clientX, trace);
+        rvSetView(Math.min(t0, t1), Math.max(t0, t1));
+      }
+      return;
+    }
     if (reviewState.dragPick && reviewState.dragCanvas === canvas) {
       var t = canvasToTime(canvas, e.clientX, trace);
       reviewState.dragPick.pick.time = timeToIso(t);
@@ -1018,7 +1174,17 @@ document.querySelectorAll('.pick-mode-btn').forEach(function(btn) {
     document.querySelectorAll('.pick-mode-btn').forEach(function(b) { b.classList.remove('active'); });
     btn.classList.add('active');
     reviewState.pickMode = btn.getAttribute('data-mode');
+    _rvSyncModeClass();
   });
+});
+document.getElementById('rv-zoom-reset').addEventListener('click', rvResetView);
+document.getElementById('rv-filter-presets').addEventListener('click', function(ev) {
+  var b = ev.target.closest('[data-f]'); if (!b) return;
+  var f = b.getAttribute('data-f').split(',');
+  document.getElementById('rv-fmin').value = f[0] || '';
+  document.getElementById('rv-fmax').value = f[1] || '';
+  document.querySelectorAll('#rv-filter-presets .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+  if (reviewState.eventId) loadReviewWaveforms();
 });
 
 
@@ -1489,9 +1655,10 @@ document.addEventListener('keydown', function(e) {
   }
 
   // Pick mode keyboard shortcuts
-  var modeMap = { p: 'addP', s: 'addS', d: 'delete', g: 'drag' };
+  var modeMap = { p: 'addP', s: 'addS', d: 'delete', g: 'drag', z: 'zoom' };
   if (modeMap[key]) {
     reviewState.pickMode = modeMap[key];
+    _rvSyncModeClass();
     document.querySelectorAll('.pick-mode-btn').forEach(function(b) {
       b.classList.toggle('active', b.getAttribute('data-mode') === modeMap[key]);
     });
@@ -1508,7 +1675,20 @@ document.addEventListener('keydown', function(e) {
   } else if (key === 'n') {
     advanceToNextUnreviewed();
     e.preventDefault();
+  } else if (key === '+' || key === '=') {
+    var vc = _rvCurrentView(); if (vc) rvZoomAt((vc.start + vc.end) / 2, 0.5);
+    e.preventDefault();
+  } else if (key === '-' || key === '_') {
+    var vo = _rvCurrentView(); if (vo) rvZoomAt((vo.start + vo.end) / 2, 2);
+    e.preventDefault();
+  } else if (key === '0') {
+    rvResetView();
+    e.preventDefault();
+  } else if (key === 'arrowleft' || key === 'arrowright') {
+    rvPan(key === 'arrowleft' ? -0.2 : 0.2);
+    e.preventDefault();
   } else if (key === 'escape') {
+    if (reviewState.view) { rvResetView(); return; }   // first Esc fits, second closes
     document.getElementById('rv-close').click();
   }
 });

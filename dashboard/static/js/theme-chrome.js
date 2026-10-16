@@ -269,6 +269,9 @@ function _menubarShortcuts() {
     '  P / S      Add P or S pick at cursor\n' +
     '  D          Delete-pick mode\n' +
     '  G          Drag-pick mode\n' +
+    '  Z          Zoom mode: drag a span, click = 2x\n' +
+    '  + / -      Zoom in / out   0 or Esc: fit\n' +
+    '  \u2190 / \u2192      Pan (Ctrl+wheel zooms, Shift+wheel pans)\n' +
     '  R          Relocate\n' +
     '  Ctrl+Z     Undo\n' +
     '  Ctrl+Y     Redo\n' +

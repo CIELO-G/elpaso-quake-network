@@ -102,3 +102,11 @@ function loadWaveviewerTraces() {
 document.getElementById('wv-load').addEventListener('click', function() {
   loadWaveviewerTraces();
 });
+document.getElementById('wv-filter-presets').addEventListener('click', function(ev) {
+  var b = ev.target.closest('[data-f]'); if (!b) return;
+  var f = b.getAttribute('data-f').split(',');
+  document.getElementById('wv-fmin').value = f[0] || '';
+  document.getElementById('wv-fmax').value = f[1] || '';
+  document.querySelectorAll('#wv-filter-presets .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+  if (document.querySelector('#wv-trace-body canvas')) loadWaveviewerTraces();
+});

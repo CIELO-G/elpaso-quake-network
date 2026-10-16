@@ -1642,6 +1642,8 @@
     width: 5rem;
   }
   .review-controls input[type="number"] { width: 4rem; }
+  .review-controls .rv-zoom-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: right; }
+  .review-body.mode-zoom canvas { cursor: zoom-in; }
   .review-body-wrapper {
     display: flex;
     flex: 1;
