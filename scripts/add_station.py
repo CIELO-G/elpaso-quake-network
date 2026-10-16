@@ -30,122 +30,61 @@ See RUNBOOK.md for the full procedure (backfill, what to check after).
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import subprocess
 import sys
-from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from lib.atomic_io import atomic_write_text  # noqa: E402
-from lib.geometry import study_area  # noqa: E402
-from lib.models import StationValidationError, validate_stations  # noqa: E402
+from lib.station_admin import (  # noqa: E402
+    GRID_COMMAND,
+    StationAdminError,
+    build_entry,
+    check_fdsn,
+    load_stations,
+    set_end_date,
+    write_stations,
+)
 
 STATIONS_FILE = ROOT / "stations.json"
 
-# channels pattern per Raspberry Shake model (lib.models.channel_layout agrees)
-MODEL_CHANNELS = {"RS3D": "EH?", "RS4D": "E??", "RS1D": "EHZ", "BROADBAND": "HH?"}
-
-
-def _load() -> list[dict]:
-    return json.loads(STATIONS_FILE.read_text())
-
 
 def _write(stations: list[dict], dry_run: bool) -> None:
-    text = json.dumps(stations, indent=2) + "\n"
     if dry_run:
         print(f"[dry-run] would write {STATIONS_FILE} ({len(stations)} stations)")
         return
-    atomic_write_text(text, STATIONS_FILE)
+    write_stations(stations, STATIONS_FILE)
     print(f"Wrote {STATIONS_FILE} ({len(stations)} stations)")
 
 
-def _template_instrument(stations: list[dict], model: str) -> dict:
-    """Copy the instrument block from an existing station of the same model."""
-    for s in stations:
-        if str(s.get("model", "")).upper() == model:
-            return copy.deepcopy(s["instrument"])
-    raise SystemExit(
-        f"No existing {model} station to copy the instrument block from; "
-        "add one by hand to stations.json (see an RS3D entry for the shape)."
-    )
-
-
-def _check_fdsn(entry: dict, timeout: float = 60.0) -> None:
-    """One metadata request: does the server know this station and its channels?"""
-    from obspy.clients.fdsn import Client
-
-    url = entry.get("fdsnws_url") or (
-        "https://data.raspberryshake.org" if entry["network"] == "AM" else "IRIS"
-    )
-    print(f"Checking {entry['network']}.{entry['station']} on {url} ...")
-    client = Client(url, timeout=timeout)
-    inv = client.get_stations(
-        network=entry["network"], station=entry["station"], level="channel"
-    )
-    chans = sorted({c.code for n in inv for s in n for c in s})
-    if not chans:
-        raise SystemExit("  server returned no channels for this station")
-    print(f"  found channels: {', '.join(chans)}")
-    want = entry["channels"]
-    import fnmatch
-
-    if not any(fnmatch.fnmatch(c, want) for c in chans):
-        raise SystemExit(f"  none of them match channels={want!r}; check the model")
-
-
 def _build_grids(dry_run: bool) -> None:
-    cmd = [sys.executable, str(ROOT / "scripts" / "nlloc_build_grids.py")]
     if dry_run:
-        print(f"[dry-run] would run: {' '.join(cmd)}")
+        print(f"[dry-run] would run: {' '.join(GRID_COMMAND)}")
         return
     print("Rebuilding NLLoc travel-time grids (a few minutes) ...")
-    subprocess.run(cmd, check=True, cwd=ROOT)
+    subprocess.run(GRID_COMMAND, check=True, cwd=ROOT)
 
 
 def cmd_add(args: argparse.Namespace) -> None:
-    stations = _load()
-    if any(s["station"] == args.station and s["network"] == args.network for s in stations):
-        raise SystemExit(f"{args.network}.{args.station} is already in stations.json")
-
-    model = args.model.upper()
-    entry: dict = {
-        "network": args.network,
-        "station": args.station,
-        "location": args.location,
-        "channels": args.channels or MODEL_CHANNELS.get(model, "EH?"),
-        "latitude": args.lat,
-        "longitude": args.lon,
-        "elevation_m": args.elev,
-        "sample_rate_hz": args.sample_rate,
-        "start_date": args.start_date,
-        "model": args.model,
-        "instrument": _template_instrument(stations, model),
-    }
-    if args.fdsnws_url:
-        entry["fdsnws_url"] = args.fdsnws_url
-
-    # Validate the whole list with the new entry in place (dates, instrument,
-    # channel layout, inside the study area) — same checks every stage runs.
+    stations = load_stations(STATIONS_FILE)
     try:
-        warnings = validate_stations(stations + [entry])
-    except StationValidationError as exc:
-        box = study_area()
-        raise SystemExit(
-            f"Rejected: {exc}\n(study area: lat {box['lat_min']:.2f}..{box['lat_max']:.2f}, "
-            f"lon {box['lon_min']:.2f}..{box['lon_max']:.2f})"
-        ) from None
-    for w in warnings:
-        print(f"  warning: {w}")
-
-    print("New entry:")
-    print(json.dumps(entry, indent=2))
-
-    if not args.skip_fdsn_check:
-        _check_fdsn(entry)
+        entry, warnings = build_entry(
+            stations, network=args.network, station=args.station, lat=args.lat, lon=args.lon,
+            elev_m=args.elev, model=args.model, start_date=args.start_date,
+            location=args.location, channels=args.channels, sample_rate=args.sample_rate,
+            fdsnws_url=args.fdsnws_url,
+        )  # fmt: skip
+        for w in warnings:
+            print(f"  warning: {w}")
+        print("New entry:")
+        print(json.dumps(entry, indent=2))
+        if not args.skip_fdsn_check:
+            print(f"Checking {entry['network']}.{entry['station']} on its FDSN server ...")
+            print(f"  found channels: {', '.join(check_fdsn(entry))}")
+    except StationAdminError as exc:
+        raise SystemExit(f"Rejected: {exc}") from None
 
     _write(stations + [entry], args.dry_run)
     if not args.skip_grids:
@@ -164,18 +103,10 @@ def cmd_add(args: argparse.Namespace) -> None:
 
 
 def cmd_retire(args: argparse.Namespace) -> None:
-    stations = _load()
-    hits = [s for s in stations if s["station"] == args.station]
-    if not hits:
-        raise SystemExit(f"{args.station} is not in stations.json")
-    if len(hits) > 1 and not args.network:
-        raise SystemExit(f"{args.station} exists in more than one network; pass --network")
-    entry = next(s for s in hits if not args.network or s["network"] == args.network)
-    date.fromisoformat(args.end_date)  # format check
-    entry["end_date"] = args.end_date
+    stations = load_stations(STATIONS_FILE)
     try:
-        validate_stations(stations)
-    except StationValidationError as exc:
+        entry = set_end_date(stations, args.station, args.end_date, args.network)
+    except StationAdminError as exc:
         raise SystemExit(f"Rejected: {exc}") from None
     print(f"{entry['network']}.{entry['station']}: end_date = {args.end_date}")
     _write(stations, args.dry_run)

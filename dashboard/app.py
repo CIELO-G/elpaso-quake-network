@@ -32,6 +32,9 @@ from dashboard.routes import (
     review as review_routes,
 )
 from dashboard.routes import (
+    station_admin as station_admin_routes,
+)
+from dashboard.routes import (
     stations as stations_routes,
 )
 from dashboard.routes import (
@@ -81,6 +84,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # ── Routers ──────────────────────────────────────────────────────
 app.include_router(system_routes.router)
 app.include_router(stations_routes.router)
+app.include_router(station_admin_routes.router)
 app.include_router(pipeline_routes.router)
 app.include_router(catalog_routes.router)
 app.include_router(waveforms_routes.router)

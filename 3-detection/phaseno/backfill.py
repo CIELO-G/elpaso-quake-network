@@ -4,7 +4,7 @@ Picks, associates and merges one day at a time (step.run_day), newest first,
 for days that have PhaseNet events but no PhaseNO additions yet. Before each
 day it waits until the orchestrator is idle: pipeline_status.json says
 "waiting" and the nightly run (DATA_LATENCY_HOURS after UTC midnight) is more
-than QUIET_BEFORE_RUN away. A day takes 4-7 minutes, so one started outside
+than 15 minutes away (lib.pipeline_state.orchestrator_idle). A day takes 4-7 minutes, so one started outside
 that window is done before the run begins. The pipeline's catalog step adds
 each backfilled day's events on its next run (each day once).
 
@@ -16,11 +16,10 @@ Stop it any time (Ctrl-C, SIGTERM); running it again resumes where it left off.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from collections.abc import Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,24 +28,11 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1])]
 import step  # noqa: E402
 
 from lib.config import load_config  # noqa: E402
-from lib.constants import DATA_LATENCY_HOURS  # noqa: E402
 from lib.logger import setup_logging  # noqa: E402
+from lib.pipeline_state import STATUS_FILENAME, orchestrator_idle  # noqa: E402
 
-STATUS_FILE = step.ROOT / "output" / "pipeline_status.json"
-QUIET_BEFORE_RUN = timedelta(minutes=15)
+STATUS_FILE = step.ROOT / "output" / STATUS_FILENAME
 POLL_S = 60.0
-
-
-def orchestrator_idle(status_file: Path, now: datetime) -> bool:
-    """True when the pipeline is waiting and its nightly run is not about to start."""
-    try:
-        status = json.loads(Path(status_file).read_text())["pipeline"]["status"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return False  # unknown state: do not compete with it
-    nightly = now.replace(hour=DATA_LATENCY_HOURS, minute=0, second=0, microsecond=0)
-    if nightly - QUIET_BEFORE_RUN <= now < nightly:
-        return False
-    return bool(status == "waiting")
 
 
 def pending_days(first: date, last: date, config: dict) -> list[date]:

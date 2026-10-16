@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.pipeline_state import orchestrator_idle
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "3-detection/phaseno"))
 _spec = importlib.util.spec_from_file_location(
@@ -43,13 +45,13 @@ def status(tmp_path: Path, state: str) -> Path:
     ],
 )
 def test_idle_only_when_waiting_and_not_just_before_the_nightly_run(tmp_path, state, now, idle):
-    assert bf.orchestrator_idle(status(tmp_path, state), utc(now)) is idle
+    assert orchestrator_idle(status(tmp_path, state), utc(now)) is idle
 
 
 def test_unreadable_status_counts_as_busy(tmp_path):
     (tmp_path / "pipeline_status.json").write_text("{")
-    assert not bf.orchestrator_idle(tmp_path / "pipeline_status.json", utc("2026-10-16T18:00:00"))
-    assert not bf.orchestrator_idle(tmp_path / "missing.json", utc("2026-10-16T18:00:00"))
+    assert not orchestrator_idle(tmp_path / "pipeline_status.json", utc("2026-10-16T18:00:00"))
+    assert not orchestrator_idle(tmp_path / "missing.json", utc("2026-10-16T18:00:00"))
 
 
 def test_pending_days_have_phasenet_events_and_no_additions_newest_first(tmp_path):

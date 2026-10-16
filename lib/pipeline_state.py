@@ -12,12 +12,33 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from lib.atomic_io import atomic_write_text
+from lib.constants import DATA_LATENCY_HOURS
 
 STATE_FILENAME = "pipeline_state.json"
+STATUS_FILENAME = "pipeline_status.json"
+QUIET_BEFORE_RUN = timedelta(minutes=15)
+
+
+def orchestrator_idle(status_file: Path, now: datetime) -> bool:
+    """True when the orchestrator is "waiting" and its nightly run is not about to start.
+
+    For work done beside the live pipeline (PhaseNO backfill, station changes
+    from the dashboard): the nightly run starts DATA_LATENCY_HOURS after UTC
+    midnight, and within QUIET_BEFORE_RUN of it nothing new should start.
+    An unreadable status counts as busy.
+    """
+    try:
+        status = json.loads(Path(status_file).read_text())["pipeline"]["status"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    nightly = now.replace(hour=DATA_LATENCY_HOURS, minute=0, second=0, microsecond=0)
+    if nightly - QUIET_BEFORE_RUN <= now < nightly:
+        return False
+    return bool(status == "waiting")
 
 
 @dataclass

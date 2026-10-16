@@ -172,3 +172,13 @@ def init_gamma() -> dict:
         "center_lat": center_lat,
     }
     return _gamma_state
+
+
+def reset_locators() -> None:
+    """Drop the cached locators and GaMMA state; the next use rebuilds them.
+
+    Called after a station change and NLLoc grid rebuild, so relocation uses
+    the current station list.
+    """
+    global _nlloc_locator, _grid_locator, _gamma_state
+    _nlloc_locator = _grid_locator = _gamma_state = None
