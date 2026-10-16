@@ -38,6 +38,14 @@ function fmtDur(sec) {
   return h + 'h ' + String(rm).padStart(2, '0') + 'm';
 }
 
+// Per-browser UI preferences (localStorage, tolerant of private mode).
+function prefGet(key, def) {
+  try { var v = localStorage.getItem(key); return v === null ? def : JSON.parse(v); } catch (e) { return def; }
+}
+function prefSet(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+
 var _ESC_RE = /[&<>"']/g;
 var _ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(s) {

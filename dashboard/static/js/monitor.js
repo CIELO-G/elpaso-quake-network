@@ -289,6 +289,8 @@ document.getElementById('toggle-auto-rejected').addEventListener('click', functi
     : 'Noise, rejected & auto-rejected hidden';
   renderEvents(allEvents || []);
 });
+// Persisted preference (Settings > Monitor): start with the layer on.
+if (prefGet('map.showAutoRejected', false)) document.getElementById('toggle-auto-rejected').click();
 
 // ── New-event notifications ─────────────────────────────────────
 // Toast when the catalog grows while the app is open. The known-ID set
@@ -305,6 +307,7 @@ function _notifyNewEvents(events) {
     if (_knownEventIds.has(e.event_id)) return;
     _knownEventIds.add(e.event_id);
     if (_isAutoRejected(e)) return;   // triage already dismissed it; catalog still lists it
+    if (!prefGet('notify.newEvents', true)) return;
     _showToast(e);
   });
 }

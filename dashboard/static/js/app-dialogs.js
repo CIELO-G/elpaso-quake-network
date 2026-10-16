@@ -1,0 +1,212 @@
+/* El Paso Seismic Monitor — app-dialogs.js
+ * Application dialogs: About (with release notes), Keyboard shortcuts,
+ * Settings (UI preferences + read-only system facts), and the Logs viewer
+ * over GET /api/logs/{step}. All are real modals; no window.alert().
+ *
+ * Classic script sharing one global scope with its siblings; no build step.
+ * Load order is fixed in index.html (definitions first, boot.js last).
+ */
+
+var APP_VERSION = '1.1.0';
+
+// Newest first. Keep entries short; this is what Help > About shows.
+var RELEASE_NOTES = [
+  { version: '1.1.0', date: '2026-10-16', items: [
+    'Overview tab: attention tiles, station health board, review queue, 30-day event rate, pipeline summary.',
+    'Stations tab: sortable asset grid with latency, coverage and detections; detail drawer; add / retire with dry-run preview.',
+    'Review mode: shared zoom and pan across traces (Zoom mode, Ctrl+wheel, keys), spectrograms stay aligned; band-pass presets.',
+    'Catalog grid: dense rows, mono numerics, UTC/Local toggle, rows per page, keyboard navigation (Enter, R, W).',
+    'One status vocabulary everywhere: Confirmed, Rejected, Unreviewed, Auto-rejected; EQ / QB type pills.',
+    'Waveform canvases: reserved time-axis band, unit on the top tick, nice tick intervals.',
+    'Data completeness drawn on a canvas (25k cells in under a millisecond), retired stations collapsed.',
+    'Settings, Logs viewer, About and Shortcuts as proper dialogs.',
+  ]},
+  { version: '1.0', date: '2026-07', items: [
+    'Monitor map, Pipeline panels, Catalog, Waveviewer, Helicorder, Review mode with relocation; desktop app packaging.',
+  ]},
+];
+
+function _dlgOpen(id) { var m = document.getElementById(id); if (m) m.classList.add('open'); }
+function _dlgClose(id) { var m = document.getElementById(id); if (m) m.classList.remove('open'); }
+
+// ── About ───────────────────────────────────────────────────────
+function openAboutDialog(scrollToNotes) {
+  var body = document.getElementById('about-body');
+  var notes = RELEASE_NOTES.map(function(r) {
+    return '<div class="rn-entry"><div class="rn-head"><b>v' + esc(r.version) + '</b><span class="ov-dim">' + esc(r.date) + '</span></div><ul>' +
+      r.items.map(function(i) { return '<li>' + esc(i) + '</li>'; }).join('') + '</ul></div>';
+  }).join('');
+  body.innerHTML =
+    '<div class="about-hero">' +
+      '<svg class="about-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 13 5 13 7 11 9 15 11 5 13 19 15 9 17 13 19 13 23 13"/></svg>' +
+      '<div><div class="about-name">El Paso Seismic Monitor</div><div class="about-ver mono">v' + esc(APP_VERSION) + '</div>' +
+      '<div class="ov-dim">Local seismic detection, association and cataloguing for the El Paso / southern Rio Grande Rift area. By Marc Garcia.</div></div>' +
+    '</div>' +
+    '<div class="about-cols">' +
+      '<div><div class="st-section-title">Components</div>' +
+        '<div class="detail-row"><span class="detail-label">Detection</span><span class="detail-value">PhaseNet (SeisBench) + PhaseNO</span></div>' +
+        '<div class="detail-row"><span class="detail-label">Association</span><span class="detail-value">GaMMA (BGMM)</span></div>' +
+        '<div class="detail-row"><span class="detail-label">Bulk location</span><span class="detail-value">GaMMA</span></div>' +
+        '<div class="detail-row"><span class="detail-label">Review relocation</span><span class="detail-value">NonLinLoc</span></div>' +
+        '<div class="detail-row"><span class="detail-label">Basemaps</span><span class="detail-value">OpenFreeMap · CARTO · OSM</span></div>' +
+      '</div>' +
+      '<div><div class="st-section-title">This instance</div><div id="about-sys"><div class="ov-empty">Loading…</div></div></div>' +
+    '</div>' +
+    '<div class="st-section-title" id="about-notes-title">Release notes</div><div class="rn-list">' + notes + '</div>';
+  _dlgOpen('about-modal');
+  _fillSystemFacts(document.getElementById('about-sys'));
+  if (scrollToNotes) setTimeout(function() { document.getElementById('about-notes-title').scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 50);
+}
+
+function _fillSystemFacts(el) {
+  function row(k, v) { return '<div class="detail-row"><span class="detail-label">' + k + '</span><span class="detail-value">' + v + '</span></div>'; }
+  Promise.all([fetchJSON('/api/health').catch(function() { return null; }), fetchJSON('/api/disk').catch(function() { return null; })]).then(function(r) {
+    var h = r[0], d = r[1];
+    if (!h) { el.innerHTML = '<div class="ov-empty">Health endpoint unavailable.</div>'; return; }
+    var up = h.uptime_seconds != null ? fmtDur(h.uptime_seconds) : '—';
+    var al = h.alerting || {};
+    el.innerHTML =
+      row('Status', '<span class="pill pill-' + (h.status === 'healthy' ? 'ok' : 'warn') + '">' + esc(h.status || '?') + '</span>') +
+      row('Pipeline', esc(h.pipeline_status || '—')) +
+      row('Dashboard uptime', esc(up)) +
+      row('Catalog', (h.catalog_size != null ? h.catalog_size + ' events' : '—')) +
+      row('Alerts', 'email ' + (al.email ? '✓' : '—') + ' · webhook ' + (al.webhook ? '✓' : '—')) +
+      row('NLLoc grids', (h.nlloc_missing_grids && h.nlloc_missing_grids.length) ? '<span class="sd-warn">' + h.nlloc_missing_grids.length + ' missing</span>' : 'complete') +
+      (d ? row('Disk', d.usage_percent + '% used · ' + d.free_gb + ' GB free') : '') +
+      row('Served from', '<span class="mono">' + esc(location.host) + '</span>');
+  });
+}
+
+// ── Shortcuts ───────────────────────────────────────────────────
+var SHORTCUTS = [
+  ['Catalog', [['↑ ↓  Home End', 'Move between rows'], ['PgUp PgDn', 'Previous / next page'], ['Enter', 'Open on the map'], ['R', 'Open in review mode'], ['W', 'Open waveforms']]],
+  ['Stations', [['↑ ↓', 'Move between rows'], ['Enter', 'Select station'], ['H', 'Open its helicorder']]],
+  ['Review — picking', [['P / S', 'Add P or S pick on click'], ['D', 'Delete-pick mode'], ['G', 'Drag-pick mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo']]],
+  ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window']]],
+  ['Review — decisions', [['R', 'Relocate'], ['c', 'Confirm event'], ['x', 'Reject event'], ['n', 'Next unreviewed'], ['Esc', 'Fit, then close']]],
+];
+
+function openShortcutsDialog() {
+  var body = document.getElementById('shortcuts-body');
+  body.innerHTML = '<div class="sc-grid">' + SHORTCUTS.map(function(g) {
+    return '<div class="sc-group"><div class="st-section-title">' + esc(g[0]) + '</div>' +
+      g[1].map(function(k) { return '<div class="sc-row"><kbd>' + esc(k[0]) + '</kbd><span>' + esc(k[1]) + '</span></div>'; }).join('') + '</div>';
+  }).join('') + '</div>';
+  _dlgOpen('shortcuts-modal');
+}
+
+// ── Settings ────────────────────────────────────────────────────
+function openSettingsDialog() {
+  var m = document.getElementById('settings-modal');
+  var theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  m.querySelectorAll('[data-theme-opt]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-theme-opt') === theme); });
+  m.querySelectorAll('[data-tz-opt]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-tz-opt') === (typeof catTimeMode !== 'undefined' ? catTimeMode : 'utc')); });
+  var pp = document.getElementById('set-per-page'); if (pp && typeof catPerPage !== 'undefined') pp.value = String(catPerPage);
+  document.getElementById('set-notify').checked = prefGet('notify.newEvents', true);
+  document.getElementById('set-auto-rejected').checked = prefGet('map.showAutoRejected', false);
+  _fillSystemFacts(document.getElementById('settings-sys'));
+  _dlgOpen('settings-modal');
+}
+
+// ── Logs viewer ─────────────────────────────────────────────────
+var LOG_STEPS = ['ingest', 'process', 'detect', 'associate', 'catalog'];
+var _logState = { step: 'ingest', lines: 200, follow: false, timer: null, text: '' };
+
+function openLogsDialog(step) {
+  if (step && LOG_STEPS.indexOf(step) >= 0) _logState.step = step;
+  var tabs = document.getElementById('logs-tabs');
+  tabs.innerHTML = LOG_STEPS.map(function(s) {
+    return '<button class="seg-btn' + (s === _logState.step ? ' active' : '') + '" data-step="' + s + '">' + (STEP_SHORT[s] || s) + '</button>';
+  }).join('');
+  document.getElementById('logs-lines').value = String(_logState.lines);
+  document.getElementById('logs-follow').checked = _logState.follow;
+  _dlgOpen('logs-modal');
+  loadLogTail();
+}
+
+function loadLogTail() {
+  var pre = document.getElementById('logs-body');
+  var atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+  fetch('/api/logs/' + encodeURIComponent(_logState.step) + '?lines=' + _logState.lines)
+    .then(function(r) { return r.text().then(function(t) { if (!r.ok) throw new Error(t || ('HTTP ' + r.status)); return t; }); })
+    .then(function(text) {
+      _logState.text = text;
+      _renderLog();
+      if (atBottom || _logState.follow) pre.scrollTop = pre.scrollHeight;
+      document.getElementById('logs-meta').textContent = _logState.step + '.log · last ' + _logState.lines + ' lines · ' + new Date().toLocaleTimeString();
+    })
+    .catch(function(err) { pre.textContent = 'Failed to load log: ' + (err.message || err); });
+  clearTimeout(_logState.timer);
+  if (_logState.follow && document.getElementById('logs-modal').classList.contains('open')) {
+    _logState.timer = setTimeout(loadLogTail, 5000);
+  }
+}
+
+function _renderLog() {
+  var pre = document.getElementById('logs-body');
+  var q = document.getElementById('logs-filter').value.trim().toLowerCase();
+  var lines = _logState.text.split('\n');
+  if (q) lines = lines.filter(function(l) { return l.toLowerCase().indexOf(q) >= 0; });
+  // Light severity colouring without parsing the format: WARN/ERROR tokens.
+  pre.innerHTML = lines.map(function(l) {
+    var cls = /\b(ERROR|CRITICAL|Traceback)\b/.test(l) ? 'lg-err' : /\bWARN(ING)?\b/.test(l) ? 'lg-warn' : '';
+    return cls ? '<span class="' + cls + '">' + esc(l) + '</span>' : esc(l);
+  }).join('\n');
+  document.getElementById('logs-count').textContent = q ? lines.length + ' matching' : '';
+}
+
+// ── Wiring ──────────────────────────────────────────────────────
+(function wireAppDialogs() {
+  // version badge in the topbar
+  var ver = document.getElementById('brand-ver'); if (ver) ver.textContent = 'v' + APP_VERSION;
+
+  ['about-modal', 'shortcuts-modal', 'settings-modal', 'logs-modal'].forEach(function(id) {
+    var m = document.getElementById(id); if (!m) return;
+    m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('open'); });
+    m.querySelectorAll('[data-close]').forEach(function(b) { b.addEventListener('click', function() { m.classList.remove('open'); }); });
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Escape') return;
+    ['about-modal', 'shortcuts-modal', 'settings-modal', 'logs-modal'].forEach(_dlgClose);
+  });
+
+  // Settings controls
+  var sm = document.getElementById('settings-modal');
+  if (sm) {
+    sm.addEventListener('click', function(e) {
+      var t = e.target.closest('[data-theme-opt]');
+      if (t) { switchAppTheme(t.getAttribute('data-theme-opt')); sm.querySelectorAll('[data-theme-opt]').forEach(function(b) { b.classList.toggle('active', b === t); }); return; }
+      var z = e.target.closest('[data-tz-opt]');
+      if (z) { var b = document.querySelector('#cat-time-mode [data-tz="' + z.getAttribute('data-tz-opt') + '"]'); if (b) b.click(); sm.querySelectorAll('[data-tz-opt]').forEach(function(x) { x.classList.toggle('active', x === z); }); return; }
+    });
+    document.getElementById('set-per-page').addEventListener('change', function() {
+      var pp = document.getElementById('cat-per-page'); if (pp) { pp.value = this.value; pp.dispatchEvent(new Event('change')); }
+    });
+    document.getElementById('set-notify').addEventListener('change', function() { prefSet('notify.newEvents', this.checked); });
+    document.getElementById('set-auto-rejected').addEventListener('change', function() {
+      prefSet('map.showAutoRejected', this.checked);
+      if (typeof showAutoRejected !== 'undefined' && showAutoRejected !== this.checked) document.getElementById('toggle-auto-rejected').click();
+    });
+    document.getElementById('set-reset').addEventListener('click', function() {
+      ['theme', 'cat.timeMode', 'cat.perPage', 'notify.newEvents', 'map.showAutoRejected'].forEach(function(k) { try { localStorage.removeItem(k); } catch (e) {} });
+      location.reload();
+    });
+  }
+
+  // Logs controls
+  var lm = document.getElementById('logs-modal');
+  if (lm) {
+    document.getElementById('logs-tabs').addEventListener('click', function(e) {
+      var b = e.target.closest('[data-step]'); if (!b) return;
+      _logState.step = b.getAttribute('data-step');
+      lm.querySelectorAll('#logs-tabs .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+      loadLogTail();
+    });
+    document.getElementById('logs-lines').addEventListener('change', function() { _logState.lines = parseInt(this.value, 10) || 200; loadLogTail(); });
+    document.getElementById('logs-follow').addEventListener('change', function() { _logState.follow = this.checked; loadLogTail(); });
+    document.getElementById('logs-refresh').addEventListener('click', loadLogTail);
+    var ft = null;
+    document.getElementById('logs-filter').addEventListener('input', function() { clearTimeout(ft); ft = setTimeout(_renderLog, 120); });
+    lm.querySelectorAll('[data-close]').forEach(function(b) { b.addEventListener('click', function() { clearTimeout(_logState.timer); }); });
+  }
+})();

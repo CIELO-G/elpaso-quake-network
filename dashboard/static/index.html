@@ -24,7 +24,7 @@
       <polyline points="1 13 5 13 7 11 9 15 11 5 13 19 15 9 17 13 19 13 23 13"/>
     </svg>
     <span class="brand-word">El Paso Monitor</span>
-    <span class="brand-ver">v1.0</span>
+    <span class="brand-ver" id="brand-ver">v1.0</span>
   </div>
   <nav class="menubar" id="menubar">
     <button class="menu-label" data-menu="file">File</button>
@@ -58,6 +58,8 @@
   <div class="menu-divider"></div>
   <button class="menu-item" data-action="backup">Backup Now</button>
   <div class="menu-divider"></div>
+  <button class="menu-item" data-action="settings">Settings&hellip;</button>
+  <div class="menu-divider"></div>
   <button class="menu-item" data-action="quit">Quit</button>
 </div>
 <div class="menu-panel" id="menu-pipeline" role="menu">
@@ -67,6 +69,7 @@
   <div class="menu-divider"></div>
   <button class="menu-item" data-action="validate">Validate Environment&hellip;</button>
   <div class="menu-divider"></div>
+  <button class="menu-item" data-action="logs">View Logs&hellip;</button>
   <button class="menu-item" data-action="open-logs">Open Logs Folder</button>
   <button class="menu-item" data-action="open-output">Open Output Folder</button>
 </div>
@@ -84,8 +87,10 @@
 </div>
 <div class="menu-panel" id="menu-help" role="menu">
   <button class="menu-item" data-action="about">About&hellip;</button>
-  <button class="menu-item" data-action="open-readme">Open README</button>
+  <button class="menu-item" data-action="release-notes">Release Notes&hellip;</button>
   <button class="menu-item" data-action="shortcuts">Keyboard Shortcuts&hellip;</button>
+  <div class="menu-divider"></div>
+  <button class="menu-item" data-action="open-readme">Open README</button>
 </div>
 
 
@@ -220,11 +225,68 @@
   </div>
 </div>
 
+<!-- Application dialogs (app-dialogs.js) -->
+<div class="modal-overlay" id="about-modal">
+  <div class="modal-box modal-box-large dlg dlg-about">
+    <div class="modal-header"><h3>About</h3><button class="detail-close" data-close>&times;</button></div>
+    <div class="dlg-body" id="about-body"></div>
+  </div>
+</div>
+<div class="modal-overlay" id="shortcuts-modal">
+  <div class="modal-box modal-box-large dlg dlg-shortcuts">
+    <div class="modal-header"><h3>Keyboard shortcuts</h3><button class="detail-close" data-close>&times;</button></div>
+    <div class="dlg-body" id="shortcuts-body"></div>
+  </div>
+</div>
+<div class="modal-overlay" id="settings-modal">
+  <div class="modal-box modal-box-large dlg dlg-settings">
+    <div class="modal-header"><h3>Settings</h3><button class="detail-close" data-close>&times;</button></div>
+    <div class="dlg-body">
+      <div class="set-grid">
+        <section>
+          <div class="st-section-title">Appearance</div>
+          <div class="set-row"><span>Theme</span>
+            <div class="seg"><button class="seg-btn" data-theme-opt="light">Light</button><button class="seg-btn" data-theme-opt="dark">Dark</button></div></div>
+          <div class="st-section-title">Catalog</div>
+          <div class="set-row"><span>Time display</span>
+            <div class="seg"><button class="seg-btn" data-tz-opt="utc">UTC</button><button class="seg-btn" data-tz-opt="local">Local</button></div></div>
+          <div class="set-row"><span>Rows per page</span>
+            <select id="set-per-page"><option>50</option><option>100</option><option>200</option></select></div>
+          <div class="st-section-title">Monitor</div>
+          <div class="set-row"><label><input type="checkbox" id="set-notify"> Toast when a new event appears</label></div>
+          <div class="set-row"><label><input type="checkbox" id="set-auto-rejected"> Show auto-rejected events on the map</label></div>
+          <div class="set-row set-row-end"><button class="btn-sm" id="set-reset" title="Clear theme, catalog and notification preferences and reload">Reset UI preferences</button></div>
+        </section>
+        <section>
+          <div class="st-section-title">This instance</div>
+          <div id="settings-sys"><div class="ov-empty">Loading…</div></div>
+          <p class="sa-intro" style="margin-top:.6rem">Server-side configuration (alert channels, authentication, data paths) lives in <span class="mono">deploy/app/local.env</span> and <span class="mono">stations.json</span>; see the RUNBOOK.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="logs-modal">
+  <div class="modal-box modal-box-large dlg dlg-logs">
+    <div class="modal-header"><h3>Logs</h3><button class="detail-close" data-close>&times;</button></div>
+    <div class="logs-toolbar">
+      <div class="seg" id="logs-tabs" role="tablist"></div>
+      <label>Lines <select id="logs-lines"><option>100</option><option>200</option><option>500</option><option>2000</option></select></label>
+      <input type="search" id="logs-filter" placeholder="Filter lines…" autocomplete="off">
+      <label class="logs-follow"><input type="checkbox" id="logs-follow"> Follow</label>
+      <button class="btn-sm" id="logs-refresh">Refresh</button>
+      <span class="ov-dim mono" id="logs-count"></span>
+      <span class="ov-dim mono logs-meta" id="logs-meta"></span>
+    </div>
+    <pre class="cmd-output-body logs-body" id="logs-body"></pre>
+  </div>
+</div>
+
 <!-- Add station modal (station-admin.js) -->
 <div class="modal-overlay" id="station-add-modal">
   <div class="modal-box sa-modal">
     <h3>Add station</h3>
-    <p class="sa-intro">Validated and checked against the FDSN server first; nothing is written until you confirm the preview.</p>
+    <p class="sa-intro">Preview first: nothing is written until you confirm. The FDSN check on confirm can take up to a minute.</p>
     <div class="sa-grid">
       <label>Network<input type="text" id="sa-network" value="AM" maxlength="2" autocomplete="off" spellcheck="false"></label>
       <label>Station<input type="text" id="sa-station" placeholder="R1234" maxlength="5" autocomplete="off" spellcheck="false"></label>
@@ -653,7 +715,8 @@
     </div>
     <button class="btn-sm btn-primary" id="rv-reload">Reload</button>
     <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="rv-spectrogram"> Spectrogram</label>
-    <label class="rv-group-label">Pick mode</label>
+    <span class="rv-break" aria-hidden="true"></span>
+    <label class="rv-group-label">Mode</label>
     <div class="seg" role="group" aria-label="Pick mode">
       <button class="seg-btn pick-mode-btn active" data-mode="addP" title="Add P pick (P)">Add P</button>
       <button class="seg-btn pick-mode-btn" data-mode="addS" title="Add S pick (S)">Add S</button>
@@ -723,6 +786,7 @@
 <script src="/static/js/overview.js"></script>
 <script src="/static/js/stations.js"></script>
 <script src="/static/js/station-admin.js"></script>
+<script src="/static/js/app-dialogs.js"></script>
 <script src="/static/js/boot.js"></script>
 </body>
 </html>

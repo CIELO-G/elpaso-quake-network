@@ -1687,6 +1687,46 @@
   .review-controls input[type="number"] { width: 4rem; }
   .review-controls .rv-zoom-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: right; }
   .review-body.mode-zoom canvas { cursor: zoom-in; }
+  /* Below ~1500 px the controls wrap; make the break fall between the signal
+     controls and the picking controls instead of wherever it happens to. */
+  .rv-break { display: none; flex-basis: 100%; height: 0; }
+  @media (max-width: 1500px) { .rv-break { display: block; } .review-controls .rv-key-hint { display: none; } }
+
+  /* ============================================================
+     Application dialogs: About, Shortcuts, Settings, Logs
+     ============================================================ */
+  .dlg { min-width: min(720px, 92vw); max-width: min(900px, 92vw); }
+  .dlg-body { overflow: auto; font-size: var(--text-sm); }
+  .dlg .detail-row { font-size: var(--text-xs); }
+  .about-hero { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1rem; }
+  .about-mark { width: 44px; height: 44px; color: var(--accent); flex: none; }
+  .about-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -.01em; }
+  .about-ver { color: var(--muted); font-size: var(--text-xs); margin-bottom: .25rem; }
+  .about-cols, .set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+  @media (max-width: 760px) { .about-cols, .set-grid { grid-template-columns: 1fr; } }
+  .rn-list { margin-top: .25rem; }
+  .rn-entry { margin-bottom: .75rem; }
+  .rn-head { display: flex; gap: .6rem; align-items: baseline; font-size: var(--text-sm); margin-bottom: .2rem; }
+  .rn-entry ul { margin: 0 0 0 1.1rem; padding: 0; font-size: var(--text-xs); line-height: 1.55; color: var(--text); }
+  .sc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem 1.5rem; }
+  .sc-row { display: flex; gap: .6rem; align-items: center; padding: .18rem 0; font-size: var(--text-xs); }
+  .sc-row kbd { font-family: var(--font-mono); font-size: var(--text-2xs); background: var(--bg); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); padding: .05rem .4rem; white-space: nowrap; min-width: 7.5rem; text-align: center; color: var(--text); }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .3rem 0; font-size: var(--text-sm); border-bottom: 1px solid var(--border); }
+  .set-row:last-of-type { border-bottom: none; }
+  .set-row label { display: flex; align-items: center; gap: .45rem; cursor: pointer; }
+  .set-row select { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius-sm); padding: .2rem .4rem; font: inherit; font-size: var(--text-xs); }
+  .set-row-end { justify-content: flex-end; border-bottom: none; padding-top: .6rem; }
+  .set-grid .st-section-title { margin-top: .6rem; }
+  .set-grid .st-section-title:first-child { margin-top: 0; }
+  .logs-toolbar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; font-size: var(--text-xs); }
+  .logs-toolbar label { color: var(--muted); text-transform: uppercase; font-size: var(--text-2xs); letter-spacing: .04em; display: inline-flex; align-items: center; gap: .3rem; }
+  .logs-toolbar select, .logs-toolbar input[type="search"] { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius-sm); padding: .2rem .4rem; font: inherit; font-size: var(--text-xs); }
+  .logs-toolbar input[type="search"] { width: 14rem; }
+  .logs-toolbar .logs-follow { text-transform: none; font-size: var(--text-xs); color: var(--text); }
+  .logs-toolbar .logs-meta { margin-left: auto; }
+  .logs-body { min-height: 40vh; max-height: 65vh; font-size: var(--text-2xs); line-height: 1.5; white-space: pre; }
+  .logs-body .lg-err { color: var(--red); }
+  .logs-body .lg-warn { color: var(--amber); }
   .review-body-wrapper {
     display: flex;
     flex: 1;

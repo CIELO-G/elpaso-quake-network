@@ -197,6 +197,9 @@ function _menubarAction(action) {
     case 'tab-helicorder':   switchTab('helicorder'); break;
     // Help
     case 'about':            _menubarAbout(); break;
+    case 'release-notes':    openAboutDialog(true); break;
+    case 'settings':         openSettingsDialog(); break;
+    case 'logs':             openLogsDialog(); break;
     case 'open-readme':      _openExternal('readme', 'README'); break;
     case 'shortcuts':        _menubarShortcuts(); break;
   }
@@ -250,34 +253,6 @@ function _showCmdOutput(title, body) {
   });
 })();
 
-function _menubarAbout() {
-  alert(
-    'El Paso Seismic Monitor\n\n' +
-    'Local seismic detection, association, and cataloging for the\n' +
-    'El Paso / southern Rio Grande Rift area.\n\n' +
-    '  Detection         PhaseNet (SeisBench)\n' +
-    '  Association       GaMMA (BGMM)\n' +
-    '  Bulk location     GaMMA\n' +
-    '  Review relocation NonLinLoc\n\n' +
-    'by Marc Garcia'
-  );
-}
+function _menubarAbout() { openAboutDialog(false); }
 
-function _menubarShortcuts() {
-  alert(
-    'Review mode shortcuts\n\n' +
-    '  P / S      Add P or S pick at cursor\n' +
-    '  D          Delete-pick mode\n' +
-    '  G          Drag-pick mode\n' +
-    '  Z          Zoom mode: drag a span, click = 2x\n' +
-    '  + / -      Zoom in / out   0 or Esc: fit\n' +
-    '  \u2190 / \u2192      Pan (Ctrl+wheel zooms, Shift+wheel pans)\n' +
-    '  R          Relocate\n' +
-    '  Ctrl+Z     Undo\n' +
-    '  Ctrl+Y     Redo\n' +
-    '  c          Confirm event\n' +
-    '  x          Reject event\n' +
-    '  n          Next unreviewed\n' +
-    '  Esc        Close review panel'
-  );
-}
+function _menubarShortcuts() { openShortcutsDialog(); }
