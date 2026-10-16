@@ -36,6 +36,32 @@ function fitNetwork() {
   else map.flyTo(MAP_INIT_VIEW, MAP_INIT_ZOOM, { duration: 0.6 });
 }
 
+(function wireLayersPanel() {
+  var btn = document.getElementById('layers-btn'), panel = document.getElementById('layers-panel');
+  var badge = document.getElementById('layers-count');
+  if (!btn || !panel) return;
+  function setOpen(open) {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.classList.toggle('active', open);
+  }
+  btn.addEventListener('click', function(e) { e.stopPropagation(); setOpen(panel.hidden); });
+  panel.addEventListener('click', function(e) { e.stopPropagation(); });
+  document.addEventListener('click', function() { if (!panel.hidden) setOpen(false); });
+  document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && !panel.hidden) setOpen(false); });
+  // Badge = number of overlays currently on; tracks .active changes, including
+  // the lazy-loading layers that flip after their fetch.
+  function updateCount() {
+    var n = panel.querySelectorAll('.map-toggle-btn.active').length;
+    badge.textContent = n ? String(n) : '';
+    badge.hidden = !n;
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(updateCount).observe(panel, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }
+  updateCount();
+})();
+
 (function wireLegendToggle() {
   var lg = document.getElementById('map-legend'), t = document.getElementById('ml-toggle');
   if (!lg || !t) return;

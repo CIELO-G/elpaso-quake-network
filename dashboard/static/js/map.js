@@ -149,7 +149,7 @@ var faultsLoaded = false;
 document.getElementById('toggle-faults').addEventListener('click', function() {
   var btn = this;
   if (!faultsLoaded) {
-    btn.textContent = 'Loading\u2026';
+    btn.classList.add('loading');
     fetch('/api/faults').then(function(r) { return r.json(); }).then(function(data) {
       data.features.forEach(function(feature) {
         if (!feature.geometry || !feature.geometry.coordinates) return;
@@ -172,9 +172,9 @@ document.getElementById('toggle-faults').addEventListener('click', function() {
       faultsLoaded = true;
       faultsVisible = true;
       btn.classList.add('active');
-      btn.textContent = 'Faults';
+      btn.classList.remove('loading');
     }).catch(function() {
-      btn.textContent = 'Faults';
+      btn.classList.remove('loading');
     });
   } else {
     faultsVisible = !faultsVisible;
@@ -247,7 +247,7 @@ function _quarryIcon(commodity, source) {
 document.getElementById('toggle-quarries').addEventListener('click', function() {
   var btn = this;
   if (!quarriesLoaded) {
-    btn.textContent = 'Loading…';
+    btn.classList.add('loading');
     fetch('/api/quarries').then(function(r) { return r.json(); }).then(function(data) {
       (data.features || []).forEach(function(feature) {
         if (!feature.geometry || !feature.geometry.coordinates) return;
@@ -274,9 +274,9 @@ document.getElementById('toggle-quarries').addEventListener('click', function() 
       quarriesLoaded = true;
       quarriesVisible = true;
       btn.classList.add('active');
-      btn.textContent = 'Quarries';
+      btn.classList.remove('loading');
     }).catch(function() {
-      btn.textContent = 'Quarries';
+      btn.classList.remove('loading');
     });
   } else {
     quarriesVisible = !quarriesVisible;

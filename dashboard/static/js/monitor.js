@@ -83,7 +83,7 @@ function renderStations(stations) {
   var btn = document.getElementById('toggle-retired');
   if (btn) {
     btn.hidden = nRetired === 0;
-    btn.textContent = 'Retired (' + nRetired + ')';
+    var cnt = btn.querySelector('.lp-count'); if (cnt) cnt.textContent = '(' + nRetired + ')';
     btn.addEventListener('click', function() {
       if (retiredVisible) map.removeLayer(retiredLayer);
       else retiredLayer.addTo(map);

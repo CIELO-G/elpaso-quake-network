@@ -290,19 +290,35 @@
     <!-- Bottom-left map controls: basemap picker + layer toggles. Both are
          segmented groups (.seg) so they read as one control strip. Toggle
          state is the .active class; app.js never writes inline styles here. -->
+    <!-- Bottom-left: one Layers button that opens a panel. Basemaps are an
+         exclusive choice (swatch radios); overlays are independent toggles
+         (check rows). Element IDs are unchanged so map.js / monitor.js keep
+         their handlers; .active on a row is the "on" state. -->
     <div class="map-bottom-controls">
-      <div class="seg map-style-control" id="map-style-control" role="group" aria-label="Basemap">
-        <button class="seg-btn map-style-btn active" data-style="dark">Dark</button>
-        <button class="seg-btn map-style-btn" data-style="light">Light</button>
-        <button class="seg-btn map-style-btn" data-style="satellite">Satellite</button>
-        <button class="seg-btn map-style-btn" data-style="osm">Roads</button>
-      </div>
-      <div class="seg map-layer-control" id="map-layer-control" role="group" aria-label="Layers">
-        <button class="seg-btn map-toggle-btn" id="toggle-faults" title="USGS Quaternary faults">Faults</button>
-        <button class="seg-btn map-toggle-btn" id="toggle-quarries" title="MSHA + OSM quarries">Quarries</button>
-        <button class="seg-btn map-toggle-btn" id="toggle-study-area" title="Association / location grid bounds">Study area</button>
-        <button class="seg-btn map-toggle-btn" id="toggle-auto-rejected" title="Show events the triage step auto-rejected (hidden by default)">Auto-rejected</button>
-        <button class="seg-btn map-toggle-btn" id="toggle-retired" hidden title="Show stations that are no longer deployed (temporary deployments, retired Shakes)">Retired</button>
+      <button class="map-ctl-btn" id="layers-btn" aria-expanded="false" aria-controls="layers-panel" title="Basemap and overlays">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        Layers<span class="lp-count-badge" id="layers-count" hidden></span>
+      </button>
+      <div class="layers-panel" id="layers-panel" hidden>
+        <div class="lp-section">
+          <div class="lp-title">Basemap</div>
+          <div class="lp-basemaps map-style-control" id="map-style-control" role="radiogroup" aria-label="Basemap">
+            <button class="lp-base map-style-btn active" data-style="dark" role="radio"><i class="lp-swatch sw-dark"></i>Dark</button>
+            <button class="lp-base map-style-btn" data-style="light" role="radio"><i class="lp-swatch sw-light"></i>Light</button>
+            <button class="lp-base map-style-btn" data-style="satellite" role="radio"><i class="lp-swatch sw-sat"></i>Satellite</button>
+            <button class="lp-base map-style-btn" data-style="osm" role="radio"><i class="lp-swatch sw-osm"></i>Roads</button>
+          </div>
+        </div>
+        <div class="lp-section">
+          <div class="lp-title">Overlays</div>
+          <div class="lp-rows map-layer-control" id="map-layer-control" role="group" aria-label="Overlays">
+            <button class="lp-row map-toggle-btn" id="toggle-faults" role="switch"><i class="lp-check"></i><span class="lp-label">Faults</span><span class="lp-sub">USGS Quaternary faults</span></button>
+            <button class="lp-row map-toggle-btn" id="toggle-quarries" role="switch"><i class="lp-check"></i><span class="lp-label">Quarries</span><span class="lp-sub">MSHA mines + OSM pits</span></button>
+            <button class="lp-row map-toggle-btn" id="toggle-study-area" role="switch"><i class="lp-check"></i><span class="lp-label">Study area</span><span class="lp-sub">Association / location grid bounds</span></button>
+            <button class="lp-row map-toggle-btn" id="toggle-auto-rejected" role="switch"><i class="lp-check"></i><span class="lp-label">Auto-rejected events</span><span class="lp-sub">Triage verdicts no one has reviewed</span></button>
+            <button class="lp-row map-toggle-btn" id="toggle-retired" role="switch" hidden><i class="lp-check"></i><span class="lp-label">Retired stations <span class="lp-count"></span></span><span class="lp-sub">Campaign nodes and retired Shakes</span></button>
+          </div>
+        </div>
       </div>
     </div>
     <div class="map-legend" id="map-legend">
