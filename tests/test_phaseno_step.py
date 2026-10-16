@@ -168,10 +168,10 @@ def test_main_exits_1_when_any_day_fails(tmp_path, monkeypatch):
     )
 
 
-def test_shipped_config_is_off_and_matches_the_evaluated_rule():
+def test_shipped_config_is_on_and_matches_the_evaluated_rule():
     import yaml
 
     shipped = yaml.safe_load((ROOT / "3-detection/phaseno/config.yaml").read_text())
-    assert shipped["enabled"] is False
+    assert shipped["enabled"] is True  # switched on 2026-10-16
     merge = step.MergeConfig.from_config(shipped["merge"])
     assert merge == step.MergeConfig(3, 1.0, 10.0)

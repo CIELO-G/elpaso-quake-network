@@ -9,7 +9,7 @@
 # Whether the daily pipeline runs this step. Off = the step is shown as
 # skipped and the catalog is exactly PhaseNet's. Read at the start of every
 # day, so no restart is needed. Running step.py by hand works either way.
-enabled: false
+enabled: true
 
 stations_file: "stations.json"
 
