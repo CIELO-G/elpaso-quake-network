@@ -97,13 +97,25 @@ function _setMainMapStyle(style) {
   return true;
 }
 
+function _syncMapStyleButtons() {
+  document.querySelectorAll('.map-style-btn').forEach(function(b) {
+    b.classList.toggle('active', b.getAttribute('data-style') === currentMapStyle);
+  });
+}
 document.querySelectorAll('.map-style-btn').forEach(function(btn) {
   btn.addEventListener('click', function() {
     if (!_setMainMapStyle(btn.getAttribute('data-style'))) return;
-    document.querySelectorAll('.map-style-btn').forEach(function(b) { b.classList.remove('active'); });
-    btn.classList.add('active');
+    _syncMapStyleButtons();
+    prefSet('map.style', currentMapStyle);
   });
 });
+// Open with the basemap you last chose (falls back to the theme's default).
+(function restoreMapStyle() {
+  var saved = prefGet('map.style', null);
+  if (saved && ['dark', 'light', 'satellite', 'osm'].indexOf(saved) >= 0 && saved !== currentMapStyle) {
+    if (_setMainMapStyle(saved)) _syncMapStyleButtons();
+  }
+})();
 
 // Study area — togglable, hidden by default. Bounds come from /api/study_area
 // (lib/constants.py), the same definition GaMMA and the NLLoc grid use, so
@@ -347,3 +359,24 @@ function eventColor(mag) {
   var b = Math.round((_viridis[lo][2] * (1 - f) + _viridis[hi][2] * f) * 255);
   return 'rgb(' + r + ',' + g + ',' + b + ')';
 }
+
+// ── Remember layer toggles (faults, quarries, study area) ───────
+// Recorded on mousedown, before each button's own click handler runs, so
+// the lazy-loading layers (which flip .active only after their fetch)
+// still persist the intent. Auto-rejected has its own Settings preference;
+// Retired is persisted in renderStations once that button exists.
+(function persistLayerToggles() {
+  var ids = { 'toggle-faults': 'faults', 'toggle-quarries': 'quarries', 'toggle-study-area': 'study-area' };
+  var ctl = document.getElementById('map-layer-control');
+  if (!ctl) return;
+  ctl.addEventListener('mousedown', function(e) {
+    var b = e.target.closest('button'); if (!b || !ids[b.id]) return;
+    var layers = prefGet('map.layers', {});
+    layers[ids[b.id]] = !b.classList.contains('active');
+    prefSet('map.layers', layers);
+  });
+  var saved = prefGet('map.layers', {});
+  Object.keys(ids).forEach(function(id) {
+    if (saved[ids[id]]) document.getElementById(id).click();
+  });
+})();

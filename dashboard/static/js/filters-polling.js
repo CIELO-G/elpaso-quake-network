@@ -62,8 +62,19 @@ function _applyPreset(preset) {
   else if (preset === 'year')label = 'This year';
   _updateFilterChip(label);
 
+  _refreshForRange();
+}
+
+// Everything that depends on the date range: the map + stats (pollData),
+// station health / completeness (pollSlow), and the catalog grid if it is
+// the tab on screen (it reads filterStartDate / filterEndDate itself).
+function _refreshForRange() {
   pollData();
   pollSlow();
+  if (typeof activeTab !== 'undefined' && activeTab === 'catalog' && typeof loadCatalogTable === 'function') {
+    catPage = 1;
+    loadCatalogTable();
+  }
 }
 
 function _applyCustomRange() {
@@ -75,8 +86,7 @@ function _applyCustomRange() {
   _setActivePreset('custom');
   var label = (s || '…') + ' → ' + (e || '…');
   _updateFilterChip(label);
-  pollData();
-  pollSlow();
+  _refreshForRange();
 }
 
 document.querySelectorAll('.filter-preset').forEach(function(btn) {
@@ -216,7 +226,11 @@ async function pollStatus() {
   } catch(e) { onApiFailure(e); }
 }
 
+// Sequence guard: a slow response for the previous date range must not
+// overwrite the map after a newer one has already rendered.
+var _pollDataSeq = 0;
 async function pollData() {
+  var seq = ++_pollDataSeq;
   showLoading('loading-progress');
   showLoading('loading-stats');
   try {
@@ -224,16 +238,13 @@ async function pollData() {
       fetchJSON('/api/stats'),
       fetchJSON('/api/catalog' + catalogParams()),
       fetchJSON('/api/progress'),
-      fetchJSON('/api/throughput'),
-      fetchJSON('/api/catalog?review_status=queue&per_page=0&sort_by=time&sort_order=desc'),
+      fetchJSON('/api/throughput')
     ]);
+    if (seq !== _pollDataSeq) return;
     renderStats(results[0]);
     renderEvents((results[1] && results[1].events) || []);
     renderProgress(results[2]);
     renderThroughput(results[3]);
-    ovSet('stats', results[0]);
-    ovSet('progress', results[2]);
-    ovSet('queue', results[4]);
     onApiSuccess();
   } catch(e) { onApiFailure(e); }
   hideLoading('loading-progress');
@@ -243,9 +254,7 @@ async function pollData() {
 async function pollDisk() {
   showLoading('loading-disk');
   try {
-    var disk = await fetchJSON('/api/disk');
-    renderDisk(disk);
-    ovSet('disk', disk);
+    renderDisk(await fetchJSON('/api/disk'));
     onApiSuccess();
   } catch(e) { onApiFailure(e); }
   hideLoading('loading-disk');
@@ -254,9 +263,7 @@ async function pollDisk() {
 async function pollErrors() {
   showLoading('loading-errors');
   try {
-    var errs = await fetchJSON('/api/errors');
-    renderErrors(errs);
-    ovSet('errors', errs);
+    renderErrors(await fetchJSON('/api/errors'));
     onApiSuccess();
   } catch(e) { onApiFailure(e); }
   hideLoading('loading-errors');
@@ -268,15 +275,10 @@ async function pollSlow() {
     var results = await Promise.all([
       fetchJSON('/api/station_health'),
       fetchJSON('/api/data_completeness'),
-      fetchJSON('/api/event_rate'),
-      fetchJSON('/api/health'),
     ]);
     lastStationHealth = results[0];
     renderStationHealth(results[0]);
     renderCompleteness(results[1]);
-    ovSet('health', results[0]);
-    ovSet('rate', results[2]);
-    ovSet('apihealth', results[3]);
     onApiSuccess();
   } catch(e) { onApiFailure(e); }
   hideLoading('loading-completeness');

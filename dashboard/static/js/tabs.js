@@ -8,33 +8,47 @@
 
 // ── Custom zoom control (top-right, replaces Leaflet's default) ─────
 (function wireMapZoomControl() {
-  var slider = document.getElementById('mz-slider');
   var btnIn = document.getElementById('mz-in');
   var btnOut = document.getElementById('mz-out');
   var btnFit = document.getElementById('mz-fit');
-  if (!slider || !btnIn || !btnOut || !btnFit) return;
-
-  // Initialize slider to current zoom
-  slider.value = map.getZoom();
-
-  // Slider → map (smooth: setZoom respects zoomAnimation + fractional via zoomSnap=0)
-  slider.addEventListener('input', function() {
-    var z = parseFloat(slider.value);
-    if (!isNaN(z)) map.setZoom(z);
-  });
-
-  // Buttons → map (zoomIn/zoomOut step by zoomDelta = 0.5)
+  if (!btnIn || !btnOut || !btnFit) return;
   btnIn.addEventListener('click', function() { map.zoomIn(); });
   btnOut.addEventListener('click', function() { map.zoomOut(); });
-
-  // Reset → initial view (smooth pan + zoom)
+  // Fit = the network as it is (active stations + events on the map);
+  // double-click = the fixed home view.
+  var clickTimer = null;
   btnFit.addEventListener('click', function() {
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(fitNetwork, 220);
+  });
+  btnFit.addEventListener('dblclick', function() {
+    clearTimeout(clickTimer);
     map.flyTo(MAP_INIT_VIEW, MAP_INIT_ZOOM, { duration: 0.6 });
   });
+})();
 
-  // Map → slider (keep in sync when user scrolls, pinches, double-clicks, etc.)
-  map.on('zoom', function() {
-    slider.value = map.getZoom();
+function fitNetwork() {
+  var b = L.latLngBounds([]);
+  [stationLayer, eventLayer].forEach(function(layer) {
+    layer.eachLayer(function(m) { if (m.getLatLng) b.extend(m.getLatLng()); });
+  });
+  if (b.isValid()) map.flyToBounds(b, { padding: [48, 48], maxZoom: 12, duration: 0.6 });
+  else map.flyTo(MAP_INIT_VIEW, MAP_INIT_ZOOM, { duration: 0.6 });
+}
+
+(function wireLegendToggle() {
+  var lg = document.getElementById('map-legend'), t = document.getElementById('ml-toggle');
+  if (!lg || !t) return;
+  function set(c) {
+    lg.classList.toggle('collapsed', c);
+    t.title = c ? 'Expand legend' : 'Collapse legend';
+    t.querySelector('span').textContent = c ? '\u25b8' : '\u25be';
+  }
+  set(prefGet('map.legendCollapsed', false));
+  t.addEventListener('click', function() {
+    var c = !lg.classList.contains('collapsed');
+    set(c);
+    prefSet('map.legendCollapsed', c);
   });
 })();
 
@@ -54,8 +68,8 @@ if (typeof ResizeObserver !== 'undefined') {
 }
 
 // ── Tab Navigation ──────────────────────────────────────────────
-var activeTab = 'overview';
-var tabDataLoaded = { overview: true, monitor: true, stations: false, pipeline: true, catalog: false, waveviewer: false, helicorder: false };
+var activeTab = 'monitor';
+var tabDataLoaded = { monitor: true, stations: false, pipeline: true, catalog: false, waveviewer: false, helicorder: false };
 
 function switchTab(tab) {
   if (tab === activeTab) return;
@@ -65,9 +79,6 @@ function switchTab(tab) {
   document.getElementById('tab-' + activeTab).classList.remove('active');
   document.getElementById('tab-' + tab).classList.add('active');
   activeTab = tab;
-  if (tab === 'overview') {
-    renderOverview();
-  }
   if (tab === 'monitor') {
     setTimeout(function() { map.invalidateSize(); }, 50);
   }

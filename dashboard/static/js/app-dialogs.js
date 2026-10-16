@@ -12,7 +12,7 @@ var APP_VERSION = '1.1.0';
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
   { version: '1.1.0', date: '2026-10-16', items: [
-    'Overview tab: attention tiles, station health board, review queue, 30-day event rate, pipeline summary.',
+    'Monitor: tabs and range tools on one row, one state-aware pipeline control, compact zoom with Fit network, collapsible legend, basemap and layer choices remembered.',
     'Stations tab: sortable asset grid with latency, coverage and detections; detail drawer; add / retire with dry-run preview.',
     'Review mode: shared zoom and pan across traces (Zoom mode, Ctrl+wheel, keys), spectrograms stay aligned; band-pass presets.',
     'Catalog grid: dense rows, mono numerics, UTC/Local toggle, rows per page, keyboard navigation (Enter, R, W).',

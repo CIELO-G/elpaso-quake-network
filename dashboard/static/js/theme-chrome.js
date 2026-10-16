@@ -6,6 +6,15 @@
  *   theme-chrome.js → map.js → util.js → monitor.js → pipeline-panels.js → filters-polling.js → tabs.js → helicorder.js → catalog.js → waveforms.js → review.js → waveviewer.js → pipeline-control.js → boot.js
  */
 
+// ── Per-browser UI preferences (localStorage, tolerant of private mode) ──
+// Defined in the first script so map.js and everything after can use them.
+function prefGet(key, def) {
+  try { var v = localStorage.getItem(key); return v === null ? def : JSON.parse(v); } catch (e) { return def; }
+}
+function prefSet(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+
 // ── Theme toggle ────────────────────────────────────────────────
 // Light is the implicit default (matches :root in styles.css). Dark is
 // applied via data-theme="dark" so the empty/initial state never flashes
@@ -45,10 +54,11 @@ function switchAppTheme(theme) {
   if (typeof _setMainMapStyle === 'function' && typeof map !== 'undefined') {
     var mapStyle = theme === 'light' ? 'light' : 'dark';
     if (_setMainMapStyle(mapStyle)) {
-      // Sync the map style buttons
+      // Sync the map style buttons and remember it: what you see is what's saved
       document.querySelectorAll('.map-style-btn').forEach(function(b) {
         b.classList.toggle('active', b.getAttribute('data-style') === mapStyle);
       });
+      prefSet('map.style', mapStyle);
     }
   }
   // Switch review map tiles if it exists
@@ -188,7 +198,6 @@ function _menubarAction(action) {
     // View
     case 'toggle-theme':     switchAppTheme(_currentAppTheme === 'light' ? 'dark' : 'light'); break;
     case 'reload':           location.reload(); break;
-    case 'tab-overview':     switchTab('overview'); break;
     case 'tab-monitor':      switchTab('monitor'); break;
     case 'tab-stations':     switchTab('stations'); break;
     case 'tab-pipeline':     switchTab('pipeline'); break;

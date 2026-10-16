@@ -9,7 +9,6 @@
 // ── Render pipeline status + step strip ─────────────────────────
 function renderStatus(data) {
   if (!data) return;
-  if (typeof ovSet === 'function') ovSet('status', data);
   const p = data.pipeline;
   const steps = data.steps || [];
 
@@ -50,7 +49,7 @@ function renderStatus(data) {
 
   // Sync Start/Stop buttons with pipeline state
   if (typeof updateControlButtons === 'function') {
-    updateControlButtons(p.status === 'running' || p.status === 'waiting');
+    updateControlButtons(p.status === 'running' || p.status === 'waiting', p.status);
   }
 }
 
@@ -90,7 +89,9 @@ function renderStations(stations) {
       else retiredLayer.addTo(map);
       retiredVisible = !retiredVisible;
       btn.classList.toggle('active', retiredVisible);
+      var layers = prefGet('map.layers', {}); layers.retired = retiredVisible; prefSet('map.layers', layers);
     });
+    if (nRetired && prefGet('map.layers', {}).retired && !retiredVisible) btn.click();
   }
 }
 

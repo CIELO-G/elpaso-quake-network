@@ -29,11 +29,24 @@
   document.body.appendChild(modal);
 })();
 
-function updateControlButtons(isRunning) {
+// One control in the topbar: LED + state word + the single action that
+// makes sense right now (Start when idle, Stop when running / waiting).
+var PIPE_STATE = {
+  running: ['Running', 'led-green'], waiting: ['Waiting', 'led-amber'],
+  failed:  ['Failed',  'led-red'],   stopped: ['Stopped', 'led-gray'],
+};
+function updateControlButtons(isRunning, status) {
   var startBtn = document.getElementById('btn-start-pipeline');
   var stopBtn = document.getElementById('btn-stop-pipeline');
+  var startWrap = document.getElementById('start-dropdown');
   startBtn.disabled = isRunning;
+  if (startWrap) startWrap.style.display = isRunning ? 'none' : '';
   stopBtn.style.display = isRunning ? '' : 'none';
+  var key = status || (isRunning ? 'running' : 'idle');
+  var st = PIPE_STATE[key] || [key.charAt(0).toUpperCase() + key.slice(1), 'led-gray'];
+  var led = document.getElementById('pipe-led'), txt = document.getElementById('pipe-state-text');
+  if (led) led.className = 'led ' + st[1];
+  if (txt) txt.textContent = st[0];
 }
 
 // Toggle start dropdown

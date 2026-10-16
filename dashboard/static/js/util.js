@@ -38,12 +38,21 @@ function fmtDur(sec) {
   return h + 'h ' + String(rm).padStart(2, '0') + 'm';
 }
 
-// Per-browser UI preferences (localStorage, tolerant of private mode).
-function prefGet(key, def) {
-  try { var v = localStorage.getItem(key); return v === null ? def : JSON.parse(v); } catch (e) { return def; }
-}
-function prefSet(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+// "6 d ago" / "3 h ago" / "12 min ago" / "in 8 h" / "5.4 y ago"
+function fmtAgo(iso) {
+  if (!iso) return '';
+  var t = new Date(iso).getTime();
+  if (isNaN(t)) return '';
+  var s = Math.round((Date.now() - t) / 1000);
+  var future = s < 0;
+  s = Math.abs(s);
+  var txt;
+  if (s < 90) txt = s + ' s';
+  else if (s < 5400) txt = Math.round(s / 60) + ' min';
+  else if (s < 129600) txt = Math.round(s / 3600) + ' h';
+  else if (s < 86400 * 400) txt = Math.round(s / 86400) + ' d';
+  else txt = (s / (86400 * 365.25)).toFixed(1) + ' y';
+  return future ? 'in ' + txt : txt + ' ago';
 }
 
 var _ESC_RE = /[&<>"']/g;
