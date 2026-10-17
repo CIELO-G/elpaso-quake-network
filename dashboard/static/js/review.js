@@ -1,135 +1,130 @@
 /* El Paso Seismic Monitor — review.js
- * Review mode: traces, picking, undo/redo, relocation, review map, queue.
+ * Review mode: traces, picking, undo/redo, relocation, review map, pick
+ * table, queue. Draws with the shared primitives in waveforms.js.
+ *
+ * Time model: every canvas shows the same RELATIVE window
+ * (reviewState.view = {start, end} seconds, null = everything) measured
+ * from a per-trace reference time. Align = OT puts the reference at the
+ * catalog origin time for every trace, so the window is one absolute
+ * span. Align = P puts it at each station's P pick (or its predicted P),
+ * which lines the onsets up vertically like a record section.
  *
  * Classic script sharing one global scope with its siblings; no build step.
  * Load order is fixed in index.html (definitions first, boot.js last):
  *   theme-chrome.js → map.js → util.js → monitor.js → pipeline-panels.js → filters-polling.js → tabs.js → helicorder.js → catalog.js → waveforms.js → review.js → waveviewer.js → pipeline-control.js → boot.js
  */
 
-// ── Review Mode ─────────────────────────────────────────────────
+// ── State ───────────────────────────────────────────────────────
 var reviewState = {
   eventId: null,
   eventTime: null,
   eventLat: null,
   eventLon: null,
+  eventInfo: null,       // catalog row from /api/event (depth, ML, status…)
   traces: [],
   picks: [],
   relocated: false,
   locationResult: null,
   magnitudeResult: null,
-  dirty: true,
+  residuals: [],         // from the last relocation: [{station, phase, residual_s, …}]
+  dirty: true,           // picks changed since the last relocation
   pickMode: 'addP',
-  picksModified: false,
+  picksModified: false,  // unsaved edits
   dragPick: null,
   dragCanvas: null,
   undoStack: [],
   redoStack: [],
-  view: null,          // shared zoom window {start, end} in epoch seconds; null = full
-  zoomDrag: null,      // {canvas, x0} while dragging a zoom span
+  view: null,            // relative window {start, end} in s; null = full
+  align: prefGet('rv.align', 'ot'),   // 'ot' | 'p'
+  scale: prefGet('rv.scale', 'auto'), // 'auto' (per trace) | 'common'
+  gain: 1,
+  zoomDrag: null,        // {canvas, x0, x1} while dragging a zoom span
+  _hiPick: null,         // pick object under the cursor / hovered row
+  _commonMax: null,
 };
 
-// ── Cursor crosshair + live time readout ────────────────────────
-// One throttled redraw per animation frame. Tracks the active canvas +
-// last clientX so the crosshair re-renders on top of the wave without
-// blocking the main event loop.
-var _activeCrosshair = null;  // { canvas, trace, clientX }
-var _crosshairPending = false;
-
-function _scheduleCrosshair(canvas, trace, clientX) {
-  // Spectrogram canvases hold a pre-rendered PNG that's drawn asynchronously
-  // (Image.onload). Calling drawReviewCanvas on them paints a waveform over
-  // the spectrogram, and the obvious "repaint the spectrogram first" fix
-  // races the async load. Cleaner: just don't crosshair-overlay on them.
-  // Click handlers (add pick / delete / drag) keep working since they bind
-  // on mousedown, not mousemove.
-  if (canvas.classList && canvas.classList.contains('spectrogram-canvas')) return;
-  _activeCrosshair = { canvas: canvas, trace: trace, clientX: clientX };
-  if (_crosshairPending) return;
-  _crosshairPending = true;
-  requestAnimationFrame(function() {
-    _crosshairPending = false;
-    if (!_activeCrosshair) return;
-    var a = _activeCrosshair;
-    drawReviewCanvas(a.canvas, a.trace);
-    _drawCursorCrosshair(a.canvas, a.trace, a.clientX);
-  });
-}
-
-function _drawCursorCrosshair(canvas, trace, clientX) {
-  var ctx = canvas.getContext('2d');
-  var dpr = window.devicePixelRatio || 1;
-  var W = canvas.width / dpr;
-  var H = canvas.height / dpr;
-  var rect = canvas.getBoundingClientRect();
-  var pxX = clientX - rect.left;
-  if (pxX < 0 || pxX > rect.width) return;
-  // Translate to canvas-CSS pixels (we already setTransform'd to dpr).
-  var cx = (pxX / rect.width) * W;
-
-  // Vertical guide line (stops at the time band)
-  ctx.strokeStyle = '#3b82f6';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([2, 3]);
-  ctx.beginPath();
-  ctx.moveTo(cx, 0);
-  ctx.lineTo(cx, H - AXIS_BAND_H);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Time readout — relative to event origin, ms precision regardless of zoom
-  var view = _getTraceView(trace);
-  var tCursor = view.start + (pxX / rect.width) * view.dur;
-  var originT = parseTimeStr(reviewState.eventTime || trace.starttime);
-  var offset = tCursor - originT;
-  var label = (offset >= 0 ? '+' : '') + offset.toFixed(3) + 's';
-
-  ctx.font = 'bold 11px monospace';
-  var tw = ctx.measureText(label).width;
-  // Background pill so the label reads against any waveform colour
-  var bw = tw + 8, bh = 14;
-  // Position: prefer to the right of the cursor; flip left if near right edge
-  var bx = cx + 4;
-  if (bx + bw > W - 2) bx = cx - bw - 4;
-  ctx.fillStyle = '#3b82f6';
-  ctx.fillRect(bx, 2, bw, bh);
-  ctx.fillStyle = '#fff';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, bx + 4, 2 + bh / 2);
-  ctx.textBaseline = 'alphabetic';  // restore default for any later drawing
-}
-
-// Time-window helper used by draw + click-to-time conversion. One
-// definition of "the window" for every code path: the trace's natural
-// extent, or the shared zoom window (reviewState.view) when set. The
-// spectrograms stay in sync because _paintSpectrogram crops the
-// pre-rendered image to the same window instead of re-rendering it.
-function _getTraceView(trace) {
-  var tStart = parseTimeStr(trace.starttime);
-  var sr = trace.sampling_rate || 100;
-  var tEnd = tStart + (trace.data ? trace.data.length / sr : 0);
-  var v = reviewState.view;
-  if (v && v.end > v.start) return { start: v.start, end: v.end, dur: v.end - v.start, fullStart: tStart, fullEnd: tEnd };
-  return { start: tStart, end: tEnd, dur: tEnd - tStart, fullStart: tStart, fullEnd: tEnd };
-}
-
-// ── Zoom / pan: one window shared by every trace ────────────────
 var RV_MIN_WINDOW = 0.25;   // seconds; ~2.5 ms per pixel on a 1000 px canvas
+// Display-only velocities for the Tp / Ts guide lines (the locator uses
+// NonLinLoc's travel-time grids; these just place a hint on the canvas).
+var RV_VP = 5.0, RV_VS = 2.89;
 
+function _rvEl(id) { return document.getElementById(id); }
+
+// ── Location + prediction helpers ───────────────────────────────
+function _rvBestLoc() {
+  var r = reviewState.locationResult;
+  if (r && r.latitude != null && r.longitude != null) {
+    return { lat: r.latitude, lon: r.longitude, depth: r.depth_km || 0, time: r.time || reviewState.eventTime };
+  }
+  if (reviewState.eventLat != null && reviewState.eventLon != null) {
+    var info = reviewState.eventInfo;
+    return { lat: reviewState.eventLat, lon: reviewState.eventLon, depth: (info && info.depth_km != null) ? info.depth_km : 0, time: reviewState.eventTime };
+  }
+  return null;
+}
+
+function _rvDistKm(tr) {
+  var loc = _rvBestLoc();
+  if (!loc || tr.latitude == null || tr.longitude == null) return null;
+  return haversine_km(loc.lat, loc.lon, tr.latitude, tr.longitude);
+}
+
+// Predicted P / S arrival (epoch s) at a trace's station from the best
+// location, or null without coordinates.
+function _rvPredicted(tr) {
+  var loc = _rvBestLoc();
+  if (!loc || tr.latitude == null || tr.longitude == null || !loc.time) return null;
+  var h = haversine_km(loc.lat, loc.lon, tr.latitude, tr.longitude);
+  var r = Math.sqrt(h * h + loc.depth * loc.depth);
+  var t0 = parseTimeStr(loc.time);
+  return { tp: t0 + r / RV_VP, ts: t0 + r / RV_VS, dist: h };
+}
+
+function _rvStationPicks(net, sta) {
+  return reviewState.picks.filter(function(p) { return p.station === sta && p.network === net; });
+}
+
+// Reference time (epoch s) a trace's window is measured from.
+function _rvRef(tr) {
+  var ot = reviewState.eventTime ? parseTimeStr(reviewState.eventTime) : parseTimeStr(tr.starttime);
+  if (reviewState.align !== 'p') return ot;
+  var best = null;
+  _rvStationPicks(tr.network, tr.station).forEach(function(p) {
+    if (p.phase !== 'P') return;
+    var t = parseTimeStr(p.time);
+    if (best === null || t < best) best = t;
+  });
+  if (best !== null) return best;
+  var pred = _rvPredicted(tr);
+  return pred ? pred.tp : ot;
+}
+
+// Union of every trace's extent, relative to its reference.
 function _rvFullExtent() {
   var s = Infinity, e = -Infinity;
   reviewState.traces.forEach(function(tr) {
     if (!tr.data || !tr.data.length || !tr.starttime) return;
-    var a = parseTimeStr(tr.starttime), b = a + tr.data.length / (tr.sampling_rate || 100);
+    var ref = _rvRef(tr);
+    var a = parseTimeStr(tr.starttime) - ref, b = a + tr.data.length / (tr.sampling_rate || 100);
     if (a < s) s = a;
     if (b > e) e = b;
   });
   return (s < e) ? { start: s, end: e } : null;
 }
 
-function _rvCurrentView() {
-  return reviewState.view || _rvFullExtent();
+function _rvCurrentView() { return reviewState.view || _rvFullExtent(); }
+
+// Absolute window for one trace (what its canvas shows).
+function _getTraceView(tr) {
+  var tStart = parseTimeStr(tr.starttime);
+  var sr = tr.sampling_rate || 100;
+  var tEnd = tStart + (tr.data ? tr.data.length / sr : 0);
+  var ref = _rvRef(tr);
+  var v = _rvCurrentView() || { start: tStart - ref, end: tEnd - ref };
+  return { start: ref + v.start, end: ref + v.end, dur: v.end - v.start, fullStart: tStart, fullEnd: tEnd, ref: ref };
 }
 
+// ── Zoom / pan / scale ──────────────────────────────────────────
 function rvSetView(start, end) {
   var full = _rvFullExtent();
   if (!full) return;
@@ -139,17 +134,16 @@ function rvSetView(start, end) {
   if (dur >= (full.end - full.start) - 1e-6) reviewState.view = null;
   else reviewState.view = { start: start, end: start + dur };
   _rvScheduleRedraw();
-  _rvUpdateZoomReadout();
 }
 
-// Zoom by `factor` (<1 in, >1 out) keeping `timeSec` under the cursor.
-function rvZoomAt(timeSec, factor) {
+// Zoom by `factor` (<1 in, >1 out) keeping relative time `tRel` under the cursor.
+function rvZoomAt(tRel, factor) {
   var v = _rvCurrentView();
   if (!v) return;
   var dur = v.end - v.start;
-  var frac = (timeSec - v.start) / dur;
+  var frac = (tRel - v.start) / dur;
   var nd = dur * factor;
-  rvSetView(timeSec - frac * nd, timeSec - frac * nd + nd);
+  rvSetView(tRel - frac * nd, tRel - frac * nd + nd);
 }
 
 function rvPan(fracOfWindow) {
@@ -162,7 +156,39 @@ function rvPan(fracOfWindow) {
 function rvResetView() {
   reviewState.view = null;
   _rvScheduleRedraw();
-  _rvUpdateZoomReadout();
+}
+
+function rvSetAlign(mode) {
+  if (mode !== 'ot' && mode !== 'p') return;
+  reviewState.align = mode;
+  prefSet('rv.align', mode);
+  reviewState.view = null;        // the relative frame changed; refit
+  _rvSyncViewControls();
+  _rvScheduleRedraw();
+}
+
+function rvSetScale(mode) {
+  reviewState.scale = mode === 'common' ? 'common' : 'auto';
+  prefSet('rv.scale', reviewState.scale);
+  _rvSyncViewControls();
+  _rvScheduleRedraw();
+}
+
+function rvSetGain(g) {
+  reviewState.gain = Math.max(1 / 8, Math.min(64, g));
+  _rvSyncViewControls();
+  _rvScheduleRedraw();
+}
+
+function _rvCommonMax() {
+  var m = 0;
+  reviewState.traces.forEach(function(tr) {
+    if (!tr.data || !tr.data.length) return;
+    var v = _getTraceView(tr), sr = tr.sampling_rate || 100;
+    var p = _peakAbs(tr.data, Math.floor((v.start - v.fullStart) * sr), Math.ceil((v.end - v.fullStart) * sr));
+    if (p > m) m = p;
+  });
+  return m || null;
 }
 
 var _rvRedrawPending = false;
@@ -171,135 +197,193 @@ function _rvScheduleRedraw() {
   _rvRedrawPending = true;
   requestAnimationFrame(function() {
     _rvRedrawPending = false;
-    redrawAllReviewCanvases();
-    reviewState.traces.forEach(function(tr) {
-      if (!tr._specCanvas) return;
-      var staPicks = reviewState.picks.filter(function(p) { return p.station === tr.station && p.network === tr.network; });
-      drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, staPicks);
-    });
+    _rvRedrawAll();
   });
 }
 
-function _rvUpdateZoomReadout() {
-  var el = document.getElementById('rv-zoom');
-  var btn = document.getElementById('rv-zoom-reset');
-  if (!el) return;
-  var v = reviewState.view;
-  if (!v) { el.textContent = 'full window'; if (btn) btn.disabled = true; return; }
-  var d = v.end - v.start;
-  el.textContent = (d >= 10 ? d.toFixed(0) : d >= 1 ? d.toFixed(1) : d.toFixed(2)) + ' s window';
-  if (btn) btn.disabled = false;
+function _rvRedrawAll() {
+  reviewState._commonMax = reviewState.scale === 'common' ? _rvCommonMax() : null;
+  redrawAllReviewCanvases();
+  reviewState.traces.forEach(function(tr) {
+    if (!tr._specCanvas) return;
+    var v = _getTraceView(tr);
+    drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, _rvStationPicks(tr.network, tr.station), { start: v.start, end: v.end });
+  });
+  _rvUpdateZoomReadout();
 }
 
-function _rvSyncModeClass() {
-  var body = document.getElementById('rv-body');
+function _rvUpdateZoomReadout() {
+  var el = _rvEl('rv-zoom');
+  var btn = _rvEl('rv-zoom-reset');
+  if (!el) return;
+  var v = reviewState.view;
+  if (!v) { el.textContent = 'full window'; if (btn) btn.disabled = true; }
+  else {
+    var d = v.end - v.start;
+    el.textContent = (d >= 10 ? d.toFixed(0) : d >= 1 ? d.toFixed(1) : d.toFixed(2)) + ' s window';
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _rvSyncViewControls() {
+  document.querySelectorAll('#rv-align .seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-align') === reviewState.align); });
+  var sb = _rvEl('rv-scale');
+  if (sb) {
+    sb.textContent = reviewState.scale === 'auto' ? 'Per trace' : 'Common';
+    sb.title = reviewState.scale === 'auto' ? 'Each trace scaled to its own visible peak. Click for one common scale (T).' : 'One amplitude scale for all traces. Click for per-trace scaling (T).';
+  }
+  var g = _rvEl('rv-gain');
+  if (g) {
+    var gv = reviewState.gain;
+    g.textContent = gv === 1 ? '×1' : '×' + (gv >= 1 ? gv.toFixed(gv % 1 ? 1 : 0) : gv.toFixed(2));
+    g.classList.toggle('is-default', gv === 1);
+  }
+  var body = _rvEl('rv-body');
   if (body) body.classList.toggle('mode-zoom', reviewState.pickMode === 'zoom');
 }
 
-// Choose a "nice" tick interval (1/2/5 × 10^n) targeting ~6-8 ticks.
-function _niceTickInterval(durSec, targetTicks) {
-  targetTicks = targetTicks || 7;
-  var rough = durSec / targetTicks;
-  var exp = Math.floor(Math.log10(rough));
-  var base = rough / Math.pow(10, exp);
-  var nice;
-  if      (base < 1.5) nice = 1;
-  else if (base < 3)   nice = 2;
-  else if (base < 7)   nice = 5;
-  else                 nice = 10;
-  return nice * Math.pow(10, exp);
+// ── Cursor crosshair + live readout ─────────────────────────────
+// One throttled redraw per animation frame.
+var _activeCrosshair = null;  // { canvas, trace, clientX }
+var _crosshairPending = false;
+
+function _scheduleCrosshair(canvas, trace, clientX) {
+  // Spectrogram canvases are painted from a decoded PNG; the crosshair only
+  // lives on waveform canvases. Picking still works on both.
+  if (canvas.classList && canvas.classList.contains('spectrogram-canvas')) return;
+  _activeCrosshair = { canvas: canvas, trace: trace, clientX: clientX };
+  if (_crosshairPending) return;
+  _crosshairPending = true;
+  requestAnimationFrame(function() {
+    _crosshairPending = false;
+    if (!_activeCrosshair) return;
+    var a = _activeCrosshair;
+    var near = findNearestPick(a.canvas, a.clientX, a.trace);
+    var hi = near ? near.pick : null;
+    if (hi !== reviewState._hiPick) { reviewState._hiPick = hi; }
+    drawReviewCanvas(a.canvas, a.trace);
+    _drawCursorCrosshair(a.canvas, a.trace, a.clientX, hi);
+  });
 }
 
-// Format a time offset (seconds) relative to a reference time, choosing
-// precision based on the magnitude of the tick interval.
-function _formatTimeOffset(offsetSec, interval) {
-  // Decimal places driven by tick interval — 1 ms ticks need 3 decimals, etc.
-  var decimals;
-  if      (interval >= 1)    decimals = 1;
-  else if (interval >= 0.1)  decimals = 1;
-  else if (interval >= 0.01) decimals = 2;
-  else                       decimals = 3;
-  var s = offsetSec.toFixed(decimals);
-  if (offsetSec > 0 && s[0] !== '-') s = '+' + s;
-  return s + 's';
+function _drawCursorCrosshair(canvas, trace, clientX, hiPick) {
+  var g = canvas._rvGeom;
+  if (!g) return;
+  var ctx = canvas.getContext('2d');
+  var c = _waveColors();
+  var rect = canvas.getBoundingClientRect();
+  var pxX = clientX - rect.left;
+  if (pxX < 0 || pxX > rect.width) return;
+  var cx = (pxX / rect.width) * g.W;
+  var tCursor = g.vs + (pxX / rect.width) * g.dur;
+
+  ctx.strokeStyle = c.accent;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2, 3]);
+  ctx.beginPath(); ctx.moveTo(cx, g.geom.top); ctx.lineTo(cx, g.geom.bottom); ctx.stroke();
+  ctx.setLineDash([]);
+
+  var prefix = reviewState.align === 'p' ? 'P' : '';
+  var text, color;
+  if (hiPick) {
+    var pt = parseTimeStr(hiPick.time);
+    text = hiPick.phase + (hiPick.manual || hiPick.probability == null ? '' : ' ' + Math.round(hiPick.probability * 100) + '%') +
+      '  ' + prefix + _formatTimeOffset(pt - g.ref, 0.001) + '  ' + fmtClockMs(pt);
+    color = hiPick.phase === 'P' ? c.pickP : c.pickS;
+  } else {
+    var i = Math.round((tCursor - g.tStart) * g.sr);
+    var amp = (trace.data && i >= 0 && i < trace.data.length) ? _formatSI(trace.data[i]) + ' m/s' : '';
+    text = prefix + _formatTimeOffset(tCursor - g.ref, 0.001) + '  ' + fmtClockMs(tCursor) + (amp ? '  ' + amp : '');
+    color = c.accent;
+  }
+  _drawCursorInfo(ctx, g.W, cx, text, color, c.mono);
 }
 
+// ── Open / load ─────────────────────────────────────────────────
 function openReviewMode(eventId) {
   updateReviewQueueCount();
   reviewState.eventId = eventId;
+  reviewState.eventInfo = null;
   reviewState.picks = [];
   reviewState.relocated = false;
   reviewState.locationResult = null;
   reviewState.magnitudeResult = null;
+  reviewState.residuals = [];
   reviewState.dirty = true;
   reviewState.picksModified = false;
   reviewState.undoStack = [];
   reviewState.redoStack = [];
   reviewState.view = null;
-  _rvUpdateZoomReadout();
-  document.getElementById('rv-save').disabled = true;
-  document.getElementById('rv-results').style.display = 'none';
-  document.getElementById('rv-unsaved-dot').classList.remove('active');
-  document.getElementById('rv-title').innerHTML = 'Review \u2014 ' + esc(eventId);
-  document.getElementById('review-overlay').classList.add('visible');
+  reviewState.gain = 1;
+  reviewState._hiPick = null;
+  _rvEl('rv-results').hidden = true;
+  _rvEl('rv-unsaved-dot').classList.remove('active');
+  _rvEl('rv-title').innerHTML = 'Review — ' + esc(eventId);
+  _rvEl('rv-meta').innerHTML = '';
+  _rvEl('review-overlay').classList.add('visible');
+  updateUndoButtons();
+  _rvSyncViewControls();
+  _rvSyncButtons();
   // Reset map state on open and initialize
   if (reviewMapLayers) reviewMapLayers.clearLayers();
   if (!reviewMap) initReviewMap();
   setTimeout(function() { if (reviewMap) reviewMap.invalidateSize(); }, 100);
-  // Load event type into dropdown
-  document.getElementById('rv-event-type').value = 'undetermined';
-  fetchJSON('/api/event/' + encodeURIComponent(eventId)).then(function(data) {
-    if (data && data.event) {
-      document.getElementById('rv-event-type').value = data.event.event_type || 'undetermined';
-    }
-  }).catch(function() {});
+  _rvEl('rv-event-type').value = 'undetermined';
+  _rvLoadEventInfo();
   loadReviewWaveforms();
 }
 
-function reviewStatusBadge(ev) {
-  return ' ' + statusPill(ev || {});
-}
-
-function updateReviewTitleBadge() {
-  // Fetch event detail to get review_status for badge
-  fetchJSON('/api/event/' + encodeURIComponent(reviewState.eventId)).then(function(data) {
-    if (data && data.event) {
-      document.getElementById('rv-title').innerHTML = 'Review \u2014 ' + esc(reviewState.eventId) + reviewStatusBadge(data.event);
-    }
+// Catalog facts for the header: status pill, time, ML, depth, picks, chips.
+function _rvLoadEventInfo() {
+  var id = reviewState.eventId;
+  fetchJSON('/api/event/' + encodeURIComponent(id)).then(function(data) {
+    if (!data || !data.event || reviewState.eventId !== id) return;
+    var e = data.event;
+    reviewState.eventInfo = e;
+    _rvEl('rv-event-type').value = e.event_type || 'undetermined';
+    _rvEl('rv-title').innerHTML = 'Review — ' + esc(id) + ' ' + statusPill(e);
+    var parts = [];
+    if (e.time) parts.push('<span class="mono">' + esc(String(e.time).slice(0, 19).replace('T', ' ')) + ' UTC</span>');
+    if (e.magnitude != null) parts.push('ML ' + Number(e.magnitude).toFixed(2) + (e.ml_err != null ? ' ±' + Number(e.ml_err).toFixed(2) : ''));
+    if (e.depth_km != null) parts.push(Number(e.depth_km).toFixed(1) + ' km');
+    if (e.num_picks != null) parts.push(e.num_picks + ' picks');
+    if (e.legacy_id) parts.push('<span title="Former ID">was ' + esc(e.legacy_id) + '</span>');
+    var chips = (e.event_type ? typePill(e.event_type) : '') + detectorChip(e) + triageChip(e);
+    _rvEl('rv-meta').innerHTML = parts.join(' <span class="rv-sep">·</span> ') + (chips ? ' ' + chips : '');
+    _rvRenderResults();     // deltas depend on the catalog row
   }).catch(function() {});
 }
 
 function loadReviewWaveforms() {
-  var body = document.getElementById('rv-body');
+  var body = _rvEl('rv-body');
   body.innerHTML = '<div class="empty-state">Loading all station waveforms...</div>';
   reviewState.view = null;     // a new before/after window invalidates the zoom
   _rvUpdateZoomReadout();
-  updateReviewTitleBadge();
 
-  var channel = document.getElementById('rv-channel').value;
-  var before = document.getElementById('rv-before').value || 10;
-  var after = document.getElementById('rv-after').value || 60;
-  var fmin = document.getElementById('rv-fmin').value;
-  var fmax = document.getElementById('rv-fmax').value;
-
-  var showSpec = document.getElementById('rv-spectrogram').checked;
-  var url = '/api/event/' + encodeURIComponent(reviewState.eventId) + '/waveforms/all?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&max_samples=10000&spectrogram=' + showSpec;
+  var channel = _rvEl('rv-channel').value;
+  var before = _rvEl('rv-before').value || 10;
+  var after = _rvEl('rv-after').value || 60;
+  var fmin = _rvEl('rv-fmin').value;
+  var fmax = _rvEl('rv-fmax').value;
+  var showSpec = _rvEl('rv-spectrogram').checked;
+  var url = '/api/event/' + encodeURIComponent(reviewState.eventId) + '/waveforms/all?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&max_samples=100000&spectrogram=' + showSpec;
   if (fmin) url += '&freqmin=' + fmin;
   if (fmax) url += '&freqmax=' + fmax;
 
+  var id = reviewState.eventId;
   fetchJSON(url).then(function(data) {
+    if (reviewState.eventId !== id) return;
     reviewState.eventTime = data.event_time;
     reviewState.eventLat = data.event_latitude;
     reviewState.eventLon = data.event_longitude;
     reviewState.traces = data.traces || [];
 
-    // Sort traces by distance from event origin (closest first)
-    var evLat = reviewState.locationResult ? reviewState.locationResult.latitude : reviewState.eventLat;
-    var evLon = reviewState.locationResult ? reviewState.locationResult.longitude : reviewState.eventLon;
-    if (evLat != null && evLon != null) {
+    // Sort traces by distance from the best location (closest first)
+    var loc = _rvBestLoc();
+    if (loc) {
       reviewState.traces.sort(function(a, b) {
-        var dA = (a.latitude != null && a.longitude != null) ? haversine_km(evLat, evLon, a.latitude, a.longitude) : 99999;
-        var dB = (b.latitude != null && b.longitude != null) ? haversine_km(evLat, evLon, b.latitude, b.longitude) : 99999;
+        var dA = (a.latitude != null && a.longitude != null) ? haversine_km(loc.lat, loc.lon, a.latitude, a.longitude) : 99999;
+        var dB = (b.latitude != null && b.longitude != null) ? haversine_km(loc.lat, loc.lon, b.latitude, b.longitude) : 99999;
         return dA - dB;
       });
     }
@@ -308,30 +392,26 @@ function loadReviewWaveforms() {
     if (reviewState.picks.length === 0) {
       var seenPicks = {};
       data.traces.forEach(function(tr) {
-        if (tr.picks) {
-          tr.picks.forEach(function(p) {
-            if (p.time) {
-              var dedupKey = tr.network + '.' + tr.station + '.' + p.phase + '.' + p.time;
-              if (seenPicks[dedupKey]) return;
-              seenPicks[dedupKey] = true;
-              reviewState.picks.push({
-                network: tr.network,
-                station: tr.station,
-                channel: p.channel || tr.channel,
-                phase: p.phase,
-                time: p.time,
-                probability: p.probability || 0.8,
-                amplitude: p.amplitude || 0,
-              });
-            }
+        (tr.picks || []).forEach(function(p) {
+          if (!p.time) return;
+          var dedupKey = tr.network + '.' + tr.station + '.' + p.phase + '.' + p.time;
+          if (seenPicks[dedupKey]) return;
+          seenPicks[dedupKey] = true;
+          reviewState.picks.push({
+            network: tr.network,
+            station: tr.station,
+            channel: p.channel || tr.channel,
+            phase: p.phase,
+            time: p.time,
+            probability: p.probability || 0.8,
+            amplitude: p.amplitude || 0,
           });
-        }
+        });
       });
     }
 
     renderReviewTraces();
-    updatePickStatus();
-    // Ensure map container is sized before updating
+    _rvAfterPicksChanged(false);
     if (reviewMap) reviewMap.invalidateSize();
     updateReviewMap();
   }).catch(function(err) {
@@ -339,356 +419,222 @@ function loadReviewWaveforms() {
   });
 }
 
-function traceDistLabel(tr) {
-  var evLat = reviewState.locationResult ? reviewState.locationResult.latitude : reviewState.eventLat;
-  var evLon = reviewState.locationResult ? reviewState.locationResult.longitude : reviewState.eventLon;
-  if (evLat != null && evLon != null && tr.latitude != null && tr.longitude != null) {
-    var d = haversine_km(evLat, evLon, tr.latitude, tr.longitude);
-    return ' <span style="color:var(--muted);font-size:.55rem;opacity:.8">' + d.toFixed(1) + ' km</span>';
-  }
-  return '';
+// ── Trace list ──────────────────────────────────────────────────
+function _rvDistLabel(tr) {
+  var d = _rvDistKm(tr);
+  return d == null ? '' : '<span class="rv-dist">' + d.toFixed(1) + ' km</span>';
+}
+
+// Pick summary for a station: "P +3.27  S +4.84" with residual chips after
+// a relocation. Filled into every .rv-picksum[data-sum="NET.STA"].
+function _rvStationSummaryHTML(net, sta) {
+  var picks = _rvStationPicks(net, sta).slice().sort(function(a, b) { return parseTimeStr(a.time) - parseTimeStr(b.time); });
+  if (!picks.length) return '<span class="rv-nopick">no picks</span>';
+  var ot = reviewState.eventTime ? parseTimeStr(reviewState.eventTime) : null;
+  var res = _rvResidualMap();
+  return picks.map(function(p) {
+    var off = ot != null ? (parseTimeStr(p.time) - ot) : null;
+    var r = (!reviewState.dirty && res[sta + '|' + p.phase] != null) ? res[sta + '|' + p.phase] : null;
+    var cls = 'rv-pk rv-pk-' + (p.phase === 'P' ? 'p' : 's');
+    var html = '<span class="' + cls + '">' + esc(p.phase) + (off != null ? ' ' + (off >= 0 ? '+' : '') + off.toFixed(2) : '') + '</span>';
+    if (r != null) html += '<span class="rv-res ' + _residClass(r) + '" title="Residual after relocation">' + (r >= 0 ? '+' : '') + r.toFixed(2) + '</span>';
+    return html;
+  }).join(' ');
+}
+
+function _residClass(r) { var a = Math.abs(r); return a < 0.5 ? 'residual-good' : a < 1.0 ? 'residual-warn' : 'residual-bad'; }
+
+function _rvResidualMap() {
+  var m = {};
+  (reviewState.residuals || []).forEach(function(r) { m[r.station + '|' + r.phase] = r.residual_s; });
+  return m;
+}
+
+function _rvRefreshLabels() {
+  document.querySelectorAll('#rv-body .rv-picksum[data-sum]').forEach(function(el) {
+    var k = el.getAttribute('data-sum').split('.');
+    el.innerHTML = _rvStationSummaryHTML(k[0], k[1]);
+  });
+  document.querySelectorAll('#rv-body .rv-dist-for[data-dist]').forEach(function(el) {
+    var k = el.getAttribute('data-dist').split('.');
+    var tr = reviewState.traces.find(function(t) { return t.network === k[0] && t.station === k[1]; });
+    el.innerHTML = tr ? _rvDistLabel(tr) : '';
+  });
+}
+
+function _rvLabelHTML(tr, text) {
+  var key = tr.network + '.' + tr.station;
+  return '<span class="rv-sta">' + esc(text) + '</span>' +
+    '<span class="rv-dist-for" data-dist="' + esc(key) + '">' + _rvDistLabel(tr) + '</span>' +
+    '<span class="rv-picksum" data-sum="' + esc(key) + '"></span>' +
+    '<button class="link-btn rv-heli" data-sta="' + esc(tr.station) + '" title="Open this station’s helicorder for the day">helicorder</button>';
+}
+
+function _rvMakeCanvas(tr, cls) {
+  var canvas = document.createElement('canvas');
+  if (cls) canvas.className = cls;
+  canvas.dataset.network = tr.network;
+  canvas.dataset.station = tr.station;
+  canvas.dataset.channel = tr.channel;
+  return canvas;
 }
 
 function renderReviewTraces() {
-  var body = document.getElementById('rv-body');
+  var body = _rvEl('rv-body');
   body.innerHTML = '';
+  var is3C = _rvEl('rv-channel').value === '3C';
+  var frag = document.createDocumentFragment();
+  var drawQueue = [];   // draw after insertion so clientWidth is known
 
-  var is3C = document.getElementById('rv-channel').value === '3C';
+  function traceBlock(tr, labelText, compactLabel) {
+    var div = document.createElement('div');
+    div.className = 'review-trace';
+    var label = document.createElement('div');
+    label.className = 'review-trace-label';
+    label.innerHTML = compactLabel ? esc(labelText) : _rvLabelHTML(tr, labelText);
+    div.appendChild(label);
+    if (!tr.data || !tr.data.length) {
+      div.classList.add('no-data');
+      label.innerHTML += ' <span class="no-data-badge">' + esc(tr.error || 'No data') + '</span>';
+      return div;
+    }
+    var canvas = _rvMakeCanvas(tr, '');
+    div.appendChild(canvas);
+    drawQueue.push({ canvas: canvas, tr: tr });
+    return div;
+  }
+
+  function specBlock(tr, host) {
+    var specCanvas = _rvMakeCanvas(tr, 'spectrogram-canvas');
+    specCanvas.dataset.role = 'spectrogram';
+    host.appendChild(specCanvas);
+    tr._specCanvas = specCanvas;
+    drawQueue.push({ spec: specCanvas, tr: tr });
+  }
 
   if (is3C) {
-    // Group traces by network.station
-    var groups = {};
-    var groupOrder = [];
+    var groups = {}, order = [];
     reviewState.traces.forEach(function(tr) {
       var key = tr.network + '.' + tr.station;
-      if (!groups[key]) {
-        groups[key] = [];
-        groupOrder.push(key);
-      }
+      if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push(tr);
     });
-
-    groupOrder.forEach(function(key) {
+    order.forEach(function(key) {
       var trList = groups[key];
       var groupDiv = document.createElement('div');
       groupDiv.className = 'review-trace-group';
       var groupLabel = document.createElement('div');
       groupLabel.className = 'group-label';
-      groupLabel.innerHTML = esc(key) + traceDistLabel(trList[0]);
+      groupLabel.innerHTML = _rvLabelHTML(trList[0], key);
       groupDiv.appendChild(groupLabel);
-
-      var zTrace = null;
-      var lastDiv = null;
-
+      var zTrace = null, lastDiv = null;
       trList.forEach(function(tr) {
-        var div = document.createElement('div');
-        div.className = 'review-trace';
-        var label = document.createElement('div');
-        label.className = 'review-trace-label';
-        var chanSuffix = tr.channel ? tr.channel.slice(-1) : '?';
-        label.innerHTML = esc(chanSuffix);
-        if (!tr.has_data && tr.error) {
-          label.innerHTML += ' <span class="no-data-badge">' + esc(tr.error) + '</span>';
-        }
-        div.appendChild(label);
-
-        if (tr.data && tr.data.length > 0) {
-          var canvas = document.createElement('canvas');
-          canvas.dataset.network = tr.network;
-          canvas.dataset.station = tr.station;
-          canvas.dataset.channel = tr.channel;
-          div.appendChild(canvas);
-          // Remember Z trace for spectrogram (rendered after last component)
-          if (chanSuffix === 'Z' && tr.spectrogram_b64) {
-            zTrace = tr;
-          }
+        var div = traceBlock(tr, tr.channel ? tr.channel.slice(-1) : '?', true);
+        groupDiv.appendChild(div);
+        if (tr.data && tr.data.length) {
           lastDiv = div;
-          groupDiv.appendChild(div);
-          var dpr2 = window.devicePixelRatio || 1;
-          var cw2 = canvas.clientWidth || 1600;
-          var ch2 = canvas.clientHeight || 80;
-          canvas.width = cw2 * dpr2;
-          canvas.height = ch2 * dpr2;
-          drawReviewCanvas(canvas, tr);
-          attachCanvasEvents(canvas, tr);
-        } else {
-          var nodata = document.createElement('div');
-          nodata.className = 'empty-state';
-          nodata.textContent = tr.error || 'No data';
-          nodata.style.height = '80px';
-          nodata.style.lineHeight = '80px';
-          div.appendChild(nodata);
-          lastDiv = div;
-          groupDiv.appendChild(div);
+          if (tr.channel && tr.channel.slice(-1) === 'Z' && tr.spectrogram_b64) zTrace = tr;
         }
       });
-
-      // Append spectrogram under the last component (not Z)
-      if (zTrace && lastDiv) {
-        var specCanvas = document.createElement('canvas');
-        specCanvas.className = 'spectrogram-canvas';
-        specCanvas.dataset.network = zTrace.network;
-        specCanvas.dataset.station = zTrace.station;
-        specCanvas.dataset.channel = zTrace.channel;
-        specCanvas.dataset.role = 'spectrogram';
-        lastDiv.appendChild(specCanvas);
-        zTrace._specCanvas = specCanvas;
-        var staPicks = reviewState.picks.filter(function(p) {
-          return p.station === zTrace.station && p.network === zTrace.network;
-        });
-        drawSpectrogramCanvas(zTrace._specCanvas, zTrace, reviewState.eventTime, staPicks);
-        attachCanvasEvents(zTrace._specCanvas, zTrace);
-      }
-
-      body.appendChild(groupDiv);
+      if (zTrace && lastDiv) specBlock(zTrace, lastDiv);
+      frag.appendChild(groupDiv);
     });
   } else {
-    // Single-channel mode — existing behavior
     reviewState.traces.forEach(function(tr) {
-      var div = document.createElement('div');
-      div.className = 'review-trace';
-      var label = document.createElement('div');
-      label.className = 'review-trace-label';
-      label.innerHTML = esc(tr.network + '.' + tr.station + '.' + tr.channel) + traceDistLabel(tr);
-      if (!tr.has_data && tr.error) {
-        label.innerHTML += ' <span class="no-data-badge">' + esc(tr.error) + '</span>';
-      }
-      div.appendChild(label);
-
-      if (tr.data && tr.data.length > 0) {
-        var canvas = document.createElement('canvas');
-        canvas.dataset.network = tr.network;
-        canvas.dataset.station = tr.station;
-        canvas.dataset.channel = tr.channel;
-        div.appendChild(canvas);
-        if (tr.spectrogram_b64) {
-          var specCanvas = document.createElement('canvas');
-          specCanvas.className = 'spectrogram-canvas';
-          specCanvas.dataset.network = tr.network;
-          specCanvas.dataset.station = tr.station;
-          specCanvas.dataset.channel = tr.channel;
-          specCanvas.dataset.role = 'spectrogram';
-          div.appendChild(specCanvas);
-          tr._specCanvas = specCanvas;
-        }
-        body.appendChild(div);
-        var dpr2 = window.devicePixelRatio || 1;
-        var cw2 = canvas.clientWidth || 1600;
-        var ch2 = canvas.clientHeight || 120;
-        canvas.width = cw2 * dpr2;
-        canvas.height = ch2 * dpr2;
-        drawReviewCanvas(canvas, tr);
-        attachCanvasEvents(canvas, tr);
-        if (tr._specCanvas) {
-          var staPicks = reviewState.picks.filter(function(p) {
-            return p.station === tr.station && p.network === tr.network;
-          });
-          drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, staPicks);
-          attachCanvasEvents(tr._specCanvas, tr);
-        }
-      } else {
-        var nodata = document.createElement('div');
-        nodata.className = 'empty-state';
-        nodata.textContent = tr.error || 'No data';
-        nodata.style.height = '120px';
-        nodata.style.lineHeight = '120px';
-        div.appendChild(nodata);
-        body.appendChild(div);
-      }
+      var div = traceBlock(tr, tr.network + '.' + tr.station + '.' + tr.channel, false);
+      if (tr.data && tr.data.length && tr.spectrogram_b64) specBlock(tr, div);
+      frag.appendChild(div);
     });
   }
+  body.appendChild(frag);
+
+  reviewState._commonMax = reviewState.scale === 'common' ? _rvCommonMax() : null;
+  drawQueue.forEach(function(q) {
+    if (q.canvas) { drawReviewCanvas(q.canvas, q.tr); attachCanvasEvents(q.canvas, q.tr); }
+    else {
+      var v = _getTraceView(q.tr);
+      drawSpectrogramCanvas(q.spec, q.tr, reviewState.eventTime, _rvStationPicks(q.tr.network, q.tr.station), { start: v.start, end: v.end });
+      attachCanvasEvents(q.spec, q.tr);
+    }
+  });
+  _rvRefreshLabels();
 }
 
 function drawReviewCanvas(canvas, trace) {
+  var sz = _sizeCanvas(canvas, 120);
   var ctx = canvas.getContext('2d');
-  var dpr = window.devicePixelRatio || 1;
-  var W = canvas.width / dpr;
-  var H = canvas.height / dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  var data = trace.data;
-  var n = data.length;
+  ctx.setTransform(sz.dpr, 0, 0, sz.dpr, 0, 0);
+  var W = sz.w, H = sz.h;
   var c = _waveColors();
-
   ctx.fillStyle = c.bg;
   ctx.fillRect(0, 0, W, H);
-  if (n === 0) return;
+  var data = trace.data || [];
+  var n = data.length;
+  if (!n) return;
 
-  // Visible time window (synced across all traces via reviewState).
-  // When unzoomed, view spans the whole trace.
   var view = _getTraceView(trace);
-  var tStart = view.fullStart;
   var sr = trace.sampling_rate || 100;
-  var viewStart = view.start, viewEnd = view.end, viewDur = view.dur;
-  if (viewDur <= 0) return;
-
-  var plotLeft = 0;
-  var plotW = W;
+  var vs = view.start, ve = view.end, dur = view.dur;
+  if (dur <= 0) return;
   var geom = _plotGeom(H);
-  var mid = geom.mid;
-  var amp = geom.amp;
 
-  // Sample indices that intersect the visible window. Clamp to trace bounds
-  // so panning past the edges just shows blank instead of crashing.
-  var iFirst = Math.max(0, Math.floor((viewStart - tStart) * sr));
-  var iLast  = Math.min(n - 1, Math.ceil((viewEnd - tStart) * sr));
+  // Visible samples, clamped to the trace (panning past an edge shows blank).
+  var i0 = Math.max(0, Math.floor((vs - view.fullStart) * sr));
+  var i1 = Math.min(n - 1, Math.ceil((ve - view.fullStart) * sr));
 
-  // Normalise to the VISIBLE peak — zooming into a quiet patch reveals
-  // detail that the global peak would otherwise flatten. This is what
-  // makes the canvas useful for ms-accurate picking.
-  var maxAbs = 0;
-  for (var i = iFirst; i <= iLast; i++) {
-    var a = Math.abs(data[i]);
-    if (a > maxAbs) maxAbs = a;
-  }
-  if (maxAbs === 0) maxAbs = 1;
+  // Scale: this trace's visible peak (zooming into a quiet patch reveals
+  // detail) or the common peak across every trace, times the gain.
+  var maxAbs = (reviewState.scale === 'common' && reviewState._commonMax) ? reviewState._commonMax : (_peakAbs(data, i0, i1) || 1);
+  var gain = reviewState.gain || 1;
+  function tx(t) { return ((t - vs) / dur) * W; }
+  function yOf(v) { return geom.mid - (v / maxAbs) * geom.amp * gain; }
 
-  // Helper: time → canvas x.
-  function tx(timeSec) {
-    return plotLeft + ((timeSec - viewStart) / viewDur) * plotW;
+  if (i1 >= i0) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, geom.top, W, geom.bottom - geom.top); ctx.clip();
+    ctx.strokeStyle = c.trace;
+    ctx.lineWidth = 1;
+    _strokeWave(ctx, data, i0, i1, tx(view.fullStart + i0 / sr), W / (dur * sr), yOf);
+    ctx.restore();
   }
 
-  // Draw waveform (visible samples only).
-  ctx.strokeStyle = c.trace;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (var j = iFirst; j <= iLast; j++) {
-    var sampleTime = tStart + j / sr;
-    var x = tx(sampleTime);
-    var y = mid - (data[j] / maxAbs) * amp;
-    if (j === iFirst) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-
-  // Event origin time
-  var eventOriginT = reviewState.eventTime ? parseTimeStr(reviewState.eventTime) : tStart;
+  // Origin time
   if (reviewState.eventTime) {
-    if (eventOriginT >= viewStart && eventOriginT <= viewEnd) {
-      var ox = tx(eventOriginT);
-      ctx.strokeStyle = c.ot;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(ox, 0); ctx.lineTo(ox, geom.bottom);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = c.ot;
-      ctx.font = 'bold 13px ' + c.mono;
-      ctx.fillText('OT', ox + 3, geom.bottom - 4);
-    }
+    var ot = parseTimeStr(reviewState.eventTime);
+    if (ot >= vs && ot <= ve) _drawMarker(ctx, tx(ot), geom, c.ot, 1.5, [6, 4], 'OT', geom.bottom - 4, 'bold 12px ' + c.mono);
   }
 
-  // Picks for this station
-  var staPicks = reviewState.picks.filter(function(p) {
-    return p.station === trace.station && p.network === trace.network;
-  });
-  staPicks.forEach(function(pick) {
-    var pickT = parseTimeStr(pick.time);
-    if (pickT < viewStart || pickT > viewEnd) return;
-    var px = tx(pickT);
-    var color = pick.phase === 'P' ? '#ef4444' : '#22c55e';
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash([5, 3]);
-    ctx.beginPath();
-    ctx.moveTo(px, 0); ctx.lineTo(px, geom.bottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = color;
-    ctx.font = 'bold 14px ' + c.mono;
-    ctx.fillText(pick.phase, px + 3, 16);
-  });
-
-  // Theoretical travel time lines after relocation
-  if (reviewState.locationResult && trace.latitude != null && trace.longitude != null) {
-    var loc = reviewState.locationResult;
-    if (loc.latitude != null && loc.longitude != null) {
-      var horizDist = haversine_km(trace.latitude, trace.longitude, loc.latitude, loc.longitude);
-      var depthKm = loc.depth_km || 0;
-      var hypoDist = Math.sqrt(horizDist * horizDist + depthKm * depthKm);
-      var refT = parseTimeStr(loc.time || reviewState.eventTime);
-      var tpPred = refT + hypoDist / 5.0;
-      var tsPred = refT + hypoDist / 2.89;
-      function _drawPred(timeSec, label, color) {
-        if (timeSec < viewStart || timeSec > viewEnd) return;
-        var px = tx(timeSec);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([3, 4]);
-        ctx.beginPath();
-        ctx.moveTo(px, 0); ctx.lineTo(px, geom.bottom);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = color;
-        ctx.font = '11px ' + c.mono;
-        ctx.fillText(label, px + 3, 30);
-      }
-      _drawPred(tpPred, 'Tp', '#00e5ff');
-      _drawPred(tsPred, 'Ts', '#ff9800');
-    }
+  // Predicted arrivals from the best location (relocated, else catalog)
+  var pred = _rvPredicted(trace);
+  if (pred) {
+    if (pred.tp >= vs && pred.tp <= ve) _drawMarker(ctx, tx(pred.tp), geom, c.predP, 1, [2, 3], 'Tp', geom.bottom - 16, '10px ' + c.mono);
+    if (pred.ts >= vs && pred.ts <= ve) _drawMarker(ctx, tx(pred.ts), geom, c.predS, 1, [2, 3], 'Ts', geom.bottom - 16, '10px ' + c.mono);
   }
 
-  // Time axis: major + minor ticks. Major ticks get dashed full-height
-  // gridlines + a label; minor ticks (1/5 of major) get short marks
-  // above the label band as visual reference for sub-major intervals.
-  // Both labelled as offsets from event origin so picks align visually
-  // with the same +0.012s style across zoom levels.
-  var interval = _niceTickInterval(viewDur, 7);
-  var minorInterval = interval / 5;
-  // Ticks are placed on offsets from origin time (so "+0.0" is exactly OT),
-  // not on absolute epoch seconds.
-  var firstMajor = eventOriginT + Math.ceil((viewStart - eventOriginT) / interval - 1e-6) * interval;
-  var firstMinor = eventOriginT + Math.ceil((viewStart - eventOriginT) / minorInterval - 1e-6) * minorInterval;
-  ctx.fillStyle = c.axisText;
-  ctx.strokeStyle = c.grid;
-  ctx.font = '10px ' + c.mono;
-  ctx.textAlign = 'left';
-  ctx.lineWidth = 0.5;
+  // Picks for this station. Labels take a second row when they would
+  // overprint the previous one (a P and S 1 s apart at full window).
+  var lastLabelEnd = -Infinity, lastRow = 0;
+  ctx.font = 'bold 13px ' + c.mono;
+  _rvStationPicks(trace.network, trace.station)
+    .map(function(p) { return { p: p, t: parseTimeStr(p.time) }; })
+    .filter(function(x) { return x.t >= vs && x.t <= ve; })
+    .sort(function(a, b) { return a.t - b.t; })
+    .forEach(function(x) {
+      var pick = x.p;
+      var color = pick.phase === 'P' ? c.pickP : c.pickS;
+      var hi = pick === reviewState._hiPick;
+      var label = pick.phase + (pick.manual || pick.probability == null ? '' : ' ' + Math.round(pick.probability * 100) + '%');
+      var x0 = tx(x.t);
+      var row = 0;
+      if (x0 + 3 < lastLabelEnd + 6) row = lastRow === 0 ? 1 : 0;
+      lastLabelEnd = x0 + 3 + ctx.measureText(label).width;
+      lastRow = row;
+      _drawMarker(ctx, x0, geom, color, hi ? 3.5 : 2.5, [5, 3], label, 14 + row * 14, 'bold 13px ' + c.mono);
+    });
 
-  // Band separator
-  ctx.beginPath();
-  ctx.moveTo(0, geom.bottom + 0.5); ctx.lineTo(W, geom.bottom + 0.5);
-  ctx.stroke();
-
-  // Minor ticks first (so majors overlay cleanly where they coincide).
-  ctx.globalAlpha = 0.55;
-  for (var minor = firstMinor; minor <= viewEnd; minor += minorInterval) {
-    var xm = tx(minor);
-    ctx.beginPath();
-    ctx.moveTo(xm, geom.bottom);
-    ctx.lineTo(xm, geom.bottom + 4);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1.0;
-
-  // Major ticks: dashed through the plot + centred label in the band
-  for (var tick = firstMajor; tick <= viewEnd; tick += interval) {
-    var xT = tx(tick);
-    ctx.setLineDash([1, 3]);
-    ctx.beginPath();
-    ctx.moveTo(xT, geom.top); ctx.lineTo(xT, geom.bottom);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    var label = _formatTimeOffset(tick - eventOriginT, interval);
-    var tw = ctx.measureText(label).width;
-    var lx = xT - tw / 2;
-    if (lx < 2) lx = 2;
-    if (lx + tw > W - 2) lx = W - 2 - tw;
-    ctx.fillText(label, lx, H - 4);
-  }
-
-  // Y-axis overlay (drawn last, on top of waveform)
-  _drawYAxis(ctx, c, maxAbs, mid, amp, W, H);
-}
-
-function parseTimeStr(s) {
-  if (!s) return 0;
-  var str = String(s);
-  // If the string already carries an explicit timezone (Z, +HH:MM, -HH:MM),
-  // parse it as-is; otherwise assume UTC and append Z.
-  var hasTz = /(Z|[+-]\d{2}:?\d{2})$/.test(str);
-  var t = Date.parse(hasTz ? str : (str.replace(' ', 'T') + 'Z'));
-  return isNaN(t) ? 0 : t / 1000;
+  _drawTimeBand(ctx, c, vs, dur, view.ref, W, H, geom);
+  _drawYAxis(ctx, c, maxAbs / gain, geom.mid, geom.amp, W, H);
+  canvas._rvGeom = { W: W, H: H, geom: geom, vs: vs, ve: ve, dur: dur, ref: view.ref, tStart: view.fullStart, sr: sr };
 }
 
 function haversine_km(lat1, lon1, lat2, lon2) {
@@ -699,212 +645,61 @@ function haversine_km(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function greatCirclePoints(lat1, lon1, lat2, lon2, npts) {
-  npts = npts || 50;
-  var toRad = Math.PI / 180, toDeg = 180 / Math.PI;
-  var phi1 = lat1 * toRad, lam1 = lon1 * toRad;
-  var phi2 = lat2 * toRad, lam2 = lon2 * toRad;
-  var d = 2 * Math.asin(Math.sqrt(
-    Math.sin((phi2 - phi1)/2)**2 + Math.cos(phi1)*Math.cos(phi2)*Math.sin((lam2 - lam1)/2)**2
-  ));
-  if (d < 1e-10) return [[lat1, lon1], [lat2, lon2]];
-  var pts = [];
-  for (var i = 0; i <= npts; i++) {
-    var f = i / npts;
-    var A = Math.sin((1 - f) * d) / Math.sin(d);
-    var B = Math.sin(f * d) / Math.sin(d);
-    var x = A * Math.cos(phi1) * Math.cos(lam1) + B * Math.cos(phi2) * Math.cos(lam2);
-    var y = A * Math.cos(phi1) * Math.sin(lam1) + B * Math.cos(phi2) * Math.sin(lam2);
-    var z = A * Math.sin(phi1) + B * Math.sin(phi2);
-    pts.push([Math.atan2(z, Math.sqrt(x*x + y*y)) * toDeg, Math.atan2(y, x) * toDeg]);
-  }
-  return pts;
-}
-
 function redrawAllReviewCanvases() {
-  var body = document.getElementById('rv-body');
+  var body = _rvEl('rv-body');
   if (!body) return;
-  var canvases = body.querySelectorAll('canvas:not(.spectrogram-canvas)');
-  canvases.forEach(function(canvas) {
-    var net = canvas.dataset.network;
-    var sta = canvas.dataset.station;
-    var chan = canvas.dataset.channel;
-    var tr = reviewState.traces.find(function(t) {
-      return t.network === net && t.station === sta && t.channel === chan;
-    });
-    if (tr && tr.data && tr.data.length > 0) {
-      drawReviewCanvas(canvas, tr);
-    }
+  body.querySelectorAll('canvas:not(.spectrogram-canvas)').forEach(function(canvas) {
+    var tr = _rvTraceForCanvas(canvas);
+    if (tr && tr.data && tr.data.length > 0) drawReviewCanvas(canvas, tr);
   });
 }
 
-function drawSpectrogramCanvas(canvas, trace, eventTime, picks) {
-  var dpr = window.devicePixelRatio || 1;
-  var cssW = canvas.clientWidth || 800;
-  var cssH = canvas.clientHeight || 50;
-  canvas.width = cssW * dpr;
-  canvas.height = cssH * dpr;
-  var ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  if (!trace.spectrogram_b64) return;
-
-  // Decode once per trace; later calls (zoom, pick edits) paint synchronously.
-  if (!trace._specImg || trace._specImgSrc !== trace.spectrogram_b64) {
-    var im = new Image();
-    trace._specImg = im;
-    trace._specImgSrc = trace.spectrogram_b64;
-    // Paint whichever canvas the trace owns by the time the image decodes
-    // (a reload may have replaced the one this call was given).
-    im.onload = function() { drawSpectrogramCanvas(trace._specCanvas || canvas, trace, eventTime, picks); };
-    im.src = 'data:image/png;base64,' + trace.spectrogram_b64;
-    return;
-  }
-  if (trace._specImg.complete && trace._specImg.naturalWidth) {
-    _paintSpectrogram(ctx, trace._specImg, trace, eventTime, picks, cssW, cssH);
-  }
+function _rvTraceForCanvas(canvas) {
+  var net = canvas.dataset.network, sta = canvas.dataset.station, chan = canvas.dataset.channel;
+  return reviewState.traces.find(function(t) { return t.network === net && t.station === sta && t.channel === chan; });
 }
 
-function _paintSpectrogram(ctx, img, trace, eventTime, picks, cssW, cssH) {
-  {
-    ctx.clearRect(0, 0, cssW, cssH);
-    var view = _getTraceView(trace);
-    var full = view.fullEnd - view.fullStart;
-    // Image pixel x maps to time fullStart + 0.5 s + (x / imgW) * full: the
-    // STFT centre offset the server bakes in (previously drawn as a 0.5 s
-    // shift of the whole image). Crop the source rect to the visible window.
-    var imgW = img.naturalWidth, imgH = img.naturalHeight;
-    function tToImgX(t) { return ((t - view.fullStart - 0.5) / full) * imgW; }
-    var sx0 = tToImgX(view.start), sx1 = tToImgX(view.end);
-    var cx0 = Math.max(0, sx0), cx1 = Math.min(imgW, sx1);
-    if (cx1 > cx0) {
-      var dx0 = ((cx0 - sx0) / (sx1 - sx0)) * cssW;
-      var dx1 = ((cx1 - sx0) / (sx1 - sx0)) * cssW;
-      ctx.drawImage(img, cx0, 0, cx1 - cx0, imgH, dx0, 0, dx1 - dx0, cssH);
-    }
-
-    // Frequency axis labels (right edge, with padding to avoid clipping).
-    // Translucent black on light, translucent white on dark so the labels
-    // read against the spectrogram regardless of the underlying colormap
-    // density at the right edge.
-    ctx.fillStyle = _isLightTheme()
-      ? 'rgba(0,0,0,0.6)'
-      : 'rgba(255,255,255,0.7)';
-    ctx.font = '9px monospace';
-    ctx.textAlign = 'right';
-    var nyquist = (trace.sampling_rate || 100) / 2;
-    var labels = [0, nyquist * 0.25, nyquist * 0.5, nyquist * 0.75, nyquist];
-    var padTop = 10;
-    var padBot = 4;
-    labels.forEach(function(freq, i) {
-      var frac = i / (labels.length - 1);
-      var y = (cssH - padBot) - frac * (cssH - padTop - padBot);
-      ctx.fillText(freq.toFixed(0) + ' Hz', cssW - 3, y);
-    });
-    ctx.textAlign = 'left';
-
-    // Draw pick lines on spectrogram (same time mapping as waveform)
-    var picksToShow = picks || (trace.picks || []);
-    if (picksToShow.length > 0 && trace.starttime) {
-      picksToShow.forEach(function(pick) {
-        if (!pick.time) return;
-        var pickT = parseTimeStr(pick.time);
-        var frac = (pickT - view.start) / view.dur;
-        if (frac < 0 || frac > 1) return;
-        var px = frac * cssW;
-        var color = pick.phase === 'P' ? '#ef4444' : '#22c55e';
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(px, 0);
-        ctx.lineTo(px, cssH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      });
-    }
-
-    // Draw origin time line
-    if (eventTime) {
-      var originT = parseTimeStr(eventTime);
-      var frac2 = (originT - view.start) / view.dur;
-      if (frac2 >= 0 && frac2 <= 1) {
-        ctx.strokeStyle = _isLightTheme() ? '#334155' : '#ffffff';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(frac2 * cssW, 0);
-        ctx.lineTo(frac2 * cssW, cssH);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
-  }
+// Redraw every canvas of one station (all components + spectrogram).
+function redrawStationCanvases(net, sta) {
+  var body = _rvEl('rv-body');
+  body.querySelectorAll('canvas:not(.spectrogram-canvas)[data-station="' + sta + '"][data-network="' + net + '"]').forEach(function(cv) {
+    var tr = _rvTraceForCanvas(cv);
+    if (tr && tr.data && tr.data.length) drawReviewCanvas(cv, tr);
+  });
+  reviewState.traces.forEach(function(t) {
+    if (t.network !== net || t.station !== sta || !t._specCanvas) return;
+    var v = _getTraceView(t);
+    drawSpectrogramCanvas(t._specCanvas, t, reviewState.eventTime, _rvStationPicks(net, sta), { start: v.start, end: v.end });
+  });
 }
 
-function redrawTraceCanvases(canvas, trace) {
-  // Find the waveform canvas (first canvas sibling without spectrogram-canvas class)
-  var parent = canvas.parentElement;
-  if (parent) {
-    var canvases = parent.querySelectorAll('canvas:not(.spectrogram-canvas)');
-    if (canvases.length > 0) {
-      drawReviewCanvas(canvases[0], trace);
-    }
-  } else {
-    drawReviewCanvas(canvas, trace);
-  }
-  // Redraw spectrogram: either on this trace or the Z trace of the same station (3C mode)
-  var specTrace = trace;
-  if (!specTrace._specCanvas) {
-    specTrace = reviewState.traces.find(function(t) {
-      return t.network === trace.network && t.station === trace.station && t._specCanvas;
-    }) || null;
-  }
-  if (specTrace && specTrace._specCanvas) {
-    var staPicks = reviewState.picks.filter(function(p) {
-      return p.station === specTrace.station && p.network === specTrace.network;
-    });
-    drawSpectrogramCanvas(specTrace._specCanvas, specTrace, reviewState.eventTime, staPicks);
-  }
-}
+function redrawTraceCanvases(canvas, trace) { redrawStationCanvases(trace.network, trace.station); }
 
 function canvasToTime(canvas, clientX, trace) {
   // Uses the (possibly-zoomed) visible window so pixel-to-time conversion
-  // gives sub-pixel accuracy when zoomed in. Clicking at pixel 400 in an
-  // 800-pixel-wide canvas over a 1s window yields exactly 0.500 s into
-  // the window, regardless of the underlying trace duration.
+  // gives sub-pixel accuracy when zoomed in.
   var rect = canvas.getBoundingClientRect();
-  var frac = (clientX - rect.left) / rect.width;
-  frac = Math.max(0, Math.min(1, frac));
+  var frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   var view = _getTraceView(trace);
   return view.start + frac * view.dur;
 }
 
-function timeToIso(t) {
-  return new Date(t * 1000).toISOString();
+function canvasToRel(canvas, clientX, trace) {
+  return canvasToTime(canvas, clientX, trace) - _rvRef(trace);
 }
 
 function findNearestPick(canvas, clientX, trace) {
-  // Same fractional-tolerance approach as before, but in the visible
-  // window's coordinate system. Picks outside the current view are
-  // unreachable by this nearest-search (you have to zoom out / pan first).
   var rect = canvas.getBoundingClientRect();
   var clickFrac = (clientX - rect.left) / rect.width;
   var view = _getTraceView(trace);
-  var tolerance = 10 / rect.width; // 10px tolerance
-
-  var best = null;
-  var bestDist = Infinity;
+  var tolerance = 8 / rect.width;
+  var best = null, bestDist = Infinity;
   reviewState.picks.forEach(function(p, idx) {
     if (p.station !== trace.station || p.network !== trace.network) return;
-    var pickT = parseTimeStr(p.time);
-    var pickFrac = (pickT - view.start) / view.dur;
-    if (pickFrac < 0 || pickFrac > 1) return;  // off-screen pick
+    var pickFrac = (parseTimeStr(p.time) - view.start) / view.dur;
+    if (pickFrac < 0 || pickFrac > 1) return;
     var dist = Math.abs(pickFrac - clickFrac);
-    if (dist < tolerance && dist < bestDist) {
-      bestDist = dist;
-      best = { pick: p, index: idx };
-    }
+    if (dist < tolerance && dist < bestDist) { bestDist = dist; best = { pick: p, index: idx }; }
   });
   return best;
 }
@@ -915,8 +710,6 @@ function measureAmplitude(trace, network, station) {
   if (!trace || !trace.data || trace.data.length === 0) return 0;
   var sr = trace.sampling_rate || 100;
   var tStart = parseTimeStr(trace.starttime);
-
-  // Find P and S picks for this station
   var pTime = null, sTime = null;
   reviewState.picks.forEach(function(pk) {
     if (pk.station !== station || pk.network !== network) return;
@@ -924,30 +717,18 @@ function measureAmplitude(trace, network, station) {
     if (pk.phase === 'P' && (pTime === null || t < pTime)) pTime = t;
     if (pk.phase === 'S' && (sTime === null || t > (pTime || 0))) sTime = t;
   });
-
   if (pTime === null) return 0;
-
-  // Measurement window: P to S, or P to P+5s
   var winStart = pTime;
   var winEnd = sTime ? sTime : pTime + 5.0;
-  // Ensure at least 0.5s window
   if (winEnd - winStart < 0.5) winEnd = winStart + 0.5;
-
   var i0 = Math.max(0, Math.round((winStart - tStart) * sr));
   var i1 = Math.min(trace.data.length - 1, Math.round((winEnd - tStart) * sr));
   if (i1 <= i0) return 0;
-
-  var maxAbs = 0;
-  for (var i = i0; i <= i1; i++) {
-    var v = Math.abs(trace.data[i]);
-    if (v > maxAbs) maxAbs = v;
-  }
-  return maxAbs;
+  return _peakAbs(trace.data, i0, i1);
 }
 
 // Update amplitude on all picks for a given station using available trace data
 function updateStationAmplitudes(network, station) {
-  // Find the best trace for amplitude measurement (prefer Z component)
   var bestTrace = null;
   reviewState.traces.forEach(function(tr) {
     if (tr.network !== network || tr.station !== station) return;
@@ -955,51 +736,52 @@ function updateStationAmplitudes(network, station) {
     if (!bestTrace || tr.channel.slice(-1) === 'Z') bestTrace = tr;
   });
   if (!bestTrace) return;
-
   var amp = measureAmplitude(bestTrace, network, station);
   reviewState.picks.forEach(function(pk) {
-    if (pk.station === station && pk.network === network) {
-      pk.amplitude = amp;
-    }
+    if (pk.station === station && pk.network === network) pk.amplitude = amp;
   });
+}
+
+// Everything that follows a change to the pick set. `edited` = a human
+// edit (marks unsaved, invalidates the relocation); false after a load.
+function _rvAfterPicksChanged(edited, net, sta) {
+  if (edited) {
+    reviewState.dirty = true;
+    reviewState.picksModified = true;
+    _rvEl('rv-unsaved-dot').classList.add('active');
+    if (net) updateStationAmplitudes(net, sta);
+  }
+  updatePickStatus();
+  _rvRefreshLabels();
+  _rvRenderPickTable();
+  _rvRenderResults();
+  _rvSyncButtons();
+  // In P-aligned view a pick edit moves that station's frame, and the
+  // common scale depends on every trace: redraw everything.
+  if (edited && reviewState.align !== 'p' && reviewState.scale !== 'common' && net) redrawStationCanvases(net, sta);
+  else _rvScheduleRedraw();
 }
 
 function attachCanvasEvents(canvas, trace) {
   canvas.addEventListener('mousedown', function(e) {
+    if (e.button !== 0) return;
     var mode = reviewState.pickMode;
-
     if (mode === 'addP' || mode === 'addS') {
       pushUndo();
       var t = canvasToTime(canvas, e.clientX, trace);
-      var phase = mode === 'addP' ? 'P' : 'S';
       reviewState.picks.push({
-        network: trace.network,
-        station: trace.station,
-        channel: trace.channel,
-        phase: phase,
-        time: timeToIso(t),
-        probability: 0.8,
-        amplitude: 0,
+        network: trace.network, station: trace.station, channel: trace.channel,
+        phase: mode === 'addP' ? 'P' : 'S', time: timeToIso(t),
+        probability: 0.8, amplitude: 0, manual: true,
       });
-      reviewState.dirty = true;
-      reviewState.picksModified = true;
-      document.getElementById('rv-save').disabled = true;
-      document.getElementById('rv-unsaved-dot').classList.add('active');
-      updateStationAmplitudes(trace.network, trace.station);
-      redrawTraceCanvases(canvas, trace);
-      updatePickStatus();
+      _rvAfterPicksChanged(true, trace.network, trace.station);
     } else if (mode === 'delete') {
       var found = findNearestPick(canvas, e.clientX, trace);
       if (found) {
         pushUndo();
         reviewState.picks.splice(found.index, 1);
-        reviewState.dirty = true;
-        reviewState.picksModified = true;
-        document.getElementById('rv-save').disabled = true;
-        document.getElementById('rv-unsaved-dot').classList.add('active');
-        updateStationAmplitudes(trace.network, trace.station);
-        redrawTraceCanvases(canvas, trace);
-        updatePickStatus();
+        reviewState._hiPick = null;
+        _rvAfterPicksChanged(true, trace.network, trace.station);
       }
     } else if (mode === 'drag') {
       var found2 = findNearestPick(canvas, e.clientX, trace);
@@ -1022,7 +804,7 @@ function attachCanvasEvents(canvas, trace) {
     var horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      rvZoomAt(canvasToTime(canvas, e.clientX, trace), e.deltaY > 0 ? 1.25 : 0.8);
+      rvZoomAt(canvasToRel(canvas, e.clientX, trace), e.deltaY > 0 ? 1.25 : 0.8);
     } else if (e.shiftKey || horizontal) {
       if (!reviewState.view) return;
       e.preventDefault();
@@ -1031,47 +813,50 @@ function attachCanvasEvents(canvas, trace) {
     }
   }, { passive: false });
 
+  canvas.addEventListener('dblclick', function(e) {
+    if (reviewState.pickMode === 'zoom') { e.preventDefault(); rvResetView(); }
+  });
+
   canvas.addEventListener('mousemove', function(e) {
     if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) {
       reviewState.zoomDrag.x1 = e.clientX;
       if (canvas.classList.contains('spectrogram-canvas')) return;
       drawReviewCanvas(canvas, trace);
+      var g = canvas._rvGeom; if (!g) return;
       var rect = canvas.getBoundingClientRect();
-      var W = canvas.width / (window.devicePixelRatio || 1);
-      var a = ((reviewState.zoomDrag.x0 - rect.left) / rect.width) * W;
-      var b = ((e.clientX - rect.left) / rect.width) * W;
-      var ctx = canvas.getContext('2d');
+      var a = ((reviewState.zoomDrag.x0 - rect.left) / rect.width) * g.W;
+      var b = ((e.clientX - rect.left) / rect.width) * g.W;
+      var ctx = canvas.getContext('2d'), c = _waveColors();
       ctx.fillStyle = 'rgba(37, 99, 235, 0.15)';
-      ctx.fillRect(Math.min(a, b), 0, Math.abs(b - a), canvas.height / (window.devicePixelRatio || 1) - AXIS_BAND_H);
+      ctx.fillRect(Math.min(a, b), g.geom.top, Math.abs(b - a), g.geom.bottom - g.geom.top);
+      var dt = Math.abs(canvasToTime(canvas, e.clientX, trace) - canvasToTime(canvas, reviewState.zoomDrag.x0, trace));
+      _drawCursorInfo(ctx, g.W, Math.max(a, b), 'Δ ' + dt.toFixed(3) + ' s', c.trace, c.mono);
       return;
     }
     if (reviewState.pickMode === 'drag' && reviewState.dragPick && reviewState.dragCanvas === canvas) {
-      var t = canvasToTime(canvas, e.clientX, trace);
-      reviewState.dragPick.pick.time = timeToIso(t);
-      redrawTraceCanvases(canvas, trace);
+      reviewState.dragPick.pick.time = timeToIso(canvasToTime(canvas, e.clientX, trace));
+      redrawStationCanvases(trace.network, trace.station);
       return;
     }
-    // Live cursor crosshair + time readout. Throttled to one redraw per
-    // animation frame so dragging a 1080p mouse across the canvas at high
-    // dpi doesn't queue dozens of redraws per second.
     _scheduleCrosshair(canvas, trace, e.clientX);
   });
 
   canvas.addEventListener('mouseleave', function() {
-    // Clear crosshair when leaving the canvas, and release any in-progress
-    // pick-drag (the existing behavior — cancel the drag if the cursor
-    // leaves the canvas, since we can't tell where they're letting go).
     _activeCrosshair = null;
     if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) reviewState.zoomDrag = null;
-    if (reviewState.dragPick && reviewState.dragCanvas === canvas) {
+    var wasDragging = reviewState.dragPick && reviewState.dragCanvas === canvas;
+    if (wasDragging) {
+      // The drop point is unknown once the cursor leaves: commit where it was.
       reviewState.dragPick = null;
       reviewState.dragCanvas = null;
-      canvas.style.cursor = 'crosshair';
+      canvas.style.cursor = '';
+      _rvAfterPicksChanged(true, trace.network, trace.station);
     }
-    // Same skip as _scheduleCrosshair — don't paint a waveform over a
-    // spectrogram canvas when the cursor leaves it.
+    var hadHi = reviewState._hiPick;
+    reviewState._hiPick = null;
     if (canvas.classList && canvas.classList.contains('spectrogram-canvas')) return;
-    drawReviewCanvas(canvas, trace);
+    if (hadHi) redrawStationCanvases(trace.network, trace.station);
+    else drawReviewCanvas(canvas, trace);
   });
 
   canvas.addEventListener('mouseup', function(e) {
@@ -1079,35 +864,82 @@ function attachCanvasEvents(canvas, trace) {
       var z = reviewState.zoomDrag;
       reviewState.zoomDrag = null;
       if (Math.abs(e.clientX - z.x0) < 4) {
-        rvZoomAt(canvasToTime(canvas, e.clientX, trace), 0.5);     // click: 2x in
+        rvZoomAt(canvasToRel(canvas, e.clientX, trace), 0.5);     // click: 2x in
       } else {
-        var t0 = canvasToTime(canvas, z.x0, trace), t1 = canvasToTime(canvas, e.clientX, trace);
-        rvSetView(Math.min(t0, t1), Math.max(t0, t1));
+        var r0 = canvasToRel(canvas, z.x0, trace), r1 = canvasToRel(canvas, e.clientX, trace);
+        rvSetView(Math.min(r0, r1), Math.max(r0, r1));
       }
       return;
     }
     if (reviewState.dragPick && reviewState.dragCanvas === canvas) {
-      var t = canvasToTime(canvas, e.clientX, trace);
-      reviewState.dragPick.pick.time = timeToIso(t);
-      reviewState.dirty = true;
-      reviewState.picksModified = true;
-      document.getElementById('rv-save').disabled = true;
-      document.getElementById('rv-unsaved-dot').classList.add('active');
+      reviewState.dragPick.pick.time = timeToIso(canvasToTime(canvas, e.clientX, trace));
       reviewState.dragPick = null;
       reviewState.dragCanvas = null;
-      canvas.style.cursor = 'crosshair';
-      updateStationAmplitudes(trace.network, trace.station);
-      redrawTraceCanvases(canvas, trace);
-      updatePickStatus();
+      canvas.style.cursor = '';
+      _rvAfterPicksChanged(true, trace.network, trace.station);
     }
   });
-
 }
 
 function updatePickStatus() {
   var pCount = reviewState.picks.filter(function(p) { return p.phase === 'P'; }).length;
   var sCount = reviewState.picks.filter(function(p) { return p.phase === 'S'; }).length;
-  document.getElementById('rv-pick-status').textContent = pCount + 'P + ' + sCount + 'S picks';
+  var stations = {};
+  reviewState.picks.forEach(function(p) { stations[p.network + '.' + p.station] = 1; });
+  _rvEl('rv-pick-status').textContent = pCount + 'P + ' + sCount + 'S · ' + Object.keys(stations).length + ' sta';
+}
+
+// ── Pick table (right panel, under the map) ─────────────────────
+function _rvRenderPickTable() {
+  var tbody = _rvEl('rv-picks-body');
+  var head = _rvEl('rv-picks-title');
+  if (!tbody) return;
+  var ot = reviewState.eventTime ? parseTimeStr(reviewState.eventTime) : null;
+  var res = _rvResidualMap();
+  var showRes = !reviewState.dirty && reviewState.residuals && reviewState.residuals.length > 0;
+  var picks = reviewState.picks.map(function(p, i) { return { p: p, i: i, t: parseTimeStr(p.time) }; })
+    .sort(function(a, b) { return a.t - b.t; });
+  var rows = picks.map(function(x) {
+    var p = x.p;
+    var off = ot != null ? x.t - ot : null;
+    var r = showRes ? res[p.station + '|' + p.phase] : null;
+    return '<tr data-i="' + x.i + '" data-net="' + esc(p.network) + '" data-sta="' + esc(p.station) + '" tabindex="0">' +
+      '<td class="mono">' + esc(p.station) + '</td>' +
+      '<td><span class="rv-pk rv-pk-' + (p.phase === 'P' ? 'p' : 's') + '">' + esc(p.phase) + '</span></td>' +
+      '<td class="mono num">' + (off != null ? (off >= 0 ? '+' : '') + off.toFixed(3) : '—') + '</td>' +
+      '<td class="mono num">' + (p.manual ? '<span class="rv-manual" title="Manual pick">man</span>' : p.probability != null ? Math.round(p.probability * 100) + '%' : '—') + '</td>' +
+      '<td class="mono num ' + (r != null ? _residClass(r) : '') + '">' + (r != null ? (r >= 0 ? '+' : '') + r.toFixed(3) : '—') + '</td>' +
+      '<td class="rv-pk-x"><button class="link-btn" data-del="' + x.i + '" title="Delete this pick">×</button></td></tr>';
+  });
+  // Stations present in the window with no pick at all: where to look next.
+  var withPicks = {};
+  reviewState.picks.forEach(function(p) { withPicks[p.network + '.' + p.station] = 1; });
+  var seen = {}, missing = [];
+  reviewState.traces.forEach(function(tr) {
+    var k = tr.network + '.' + tr.station;
+    if (seen[k] || withPicks[k] || !tr.data || !tr.data.length) return;
+    seen[k] = 1;
+    missing.push(tr);
+  });
+  missing.forEach(function(tr) {
+    var d = _rvDistKm(tr);
+    rows.push('<tr class="rv-nopick-row" data-net="' + esc(tr.network) + '" data-sta="' + esc(tr.station) + '" tabindex="0">' +
+      '<td class="mono">' + esc(tr.station) + '</td><td colspan="5" class="rv-nopick">no picks' + (d != null ? ' · ' + d.toFixed(1) + ' km' : '') + '</td></tr>');
+  });
+  tbody.innerHTML = rows.join('');
+  if (head) head.textContent = 'Picks · ' + reviewState.picks.length + (missing.length ? ' · ' + missing.length + ' station' + (missing.length === 1 ? '' : 's') + ' unpicked' : '');
+  var resHead = _rvEl('rv-picks-res-head');
+  if (resHead) resHead.title = showRes ? 'Observed minus predicted, from the last relocation' : (reviewState.residuals.length ? 'Picks changed since the last relocation' : 'Relocate to see residuals');
+}
+
+// Scroll a station's traces into view and flash them.
+function _rvFocusStation(net, sta) {
+  var cv = _rvEl('rv-body').querySelector('canvas[data-network="' + net + '"][data-station="' + sta + '"]');
+  if (!cv) return;
+  var block = cv.closest('.review-trace-group') || cv.closest('.review-trace');
+  block.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  block.classList.add('rv-flash');
+  setTimeout(function() { block.classList.remove('rv-flash'); }, 1200);
 }
 
 // ── Undo / Redo ─────────────────────────────────────────────────
@@ -1122,21 +954,8 @@ function undo() {
   if (reviewState.undoStack.length === 0) return;
   reviewState.redoStack.push(JSON.stringify(reviewState.picks));
   reviewState.picks = JSON.parse(reviewState.undoStack.pop());
-  reviewState.dirty = true;
-  reviewState.picksModified = true;
-  document.getElementById('rv-save').disabled = true;
-  document.getElementById('rv-unsaved-dot').classList.add('active');
-  redrawAllReviewCanvases();
-  // Redraw all spectrograms
-  reviewState.traces.forEach(function(tr) {
-    if (tr._specCanvas) {
-      var staPicks = reviewState.picks.filter(function(p) {
-        return p.station === tr.station && p.network === tr.network;
-      });
-      drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, staPicks);
-    }
-  });
-  updatePickStatus();
+  reviewState._hiPick = null;
+  _rvAfterPicksChanged(true);
   updateUndoButtons();
 }
 
@@ -1144,165 +963,143 @@ function redo() {
   if (reviewState.redoStack.length === 0) return;
   reviewState.undoStack.push(JSON.stringify(reviewState.picks));
   reviewState.picks = JSON.parse(reviewState.redoStack.pop());
-  reviewState.dirty = true;
-  reviewState.picksModified = true;
-  document.getElementById('rv-save').disabled = true;
-  document.getElementById('rv-unsaved-dot').classList.add('active');
-  redrawAllReviewCanvases();
-  reviewState.traces.forEach(function(tr) {
-    if (tr._specCanvas) {
-      var staPicks = reviewState.picks.filter(function(p) {
-        return p.station === tr.station && p.network === tr.network;
-      });
-      drawSpectrogramCanvas(tr._specCanvas, tr, reviewState.eventTime, staPicks);
-    }
-  });
-  updatePickStatus();
+  reviewState._hiPick = null;
+  _rvAfterPicksChanged(true);
   updateUndoButtons();
 }
 
 function updateUndoButtons() {
-  var undoBtn = document.getElementById('rv-undo');
-  var redoBtn = document.getElementById('rv-redo');
+  var undoBtn = _rvEl('rv-undo');
+  var redoBtn = _rvEl('rv-redo');
   if (undoBtn) undoBtn.disabled = reviewState.undoStack.length === 0;
   if (redoBtn) redoBtn.disabled = reviewState.redoStack.length === 0;
 }
 
-// Pick mode buttons
-document.querySelectorAll('.pick-mode-btn').forEach(function(btn) {
-  btn.addEventListener('click', function() {
-    document.querySelectorAll('.pick-mode-btn').forEach(function(b) { b.classList.remove('active'); });
-    btn.classList.add('active');
-    reviewState.pickMode = btn.getAttribute('data-mode');
-    _rvSyncModeClass();
-  });
-});
-document.getElementById('rv-zoom-reset').addEventListener('click', rvResetView);
-document.getElementById('rv-filter-presets').addEventListener('click', function(ev) {
-  var b = ev.target.closest('[data-f]'); if (!b) return;
-  var f = b.getAttribute('data-f').split(',');
-  document.getElementById('rv-fmin').value = f[0] || '';
-  document.getElementById('rv-fmax').value = f[1] || '';
-  document.querySelectorAll('#rv-filter-presets .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
-  if (reviewState.eventId) loadReviewWaveforms();
-});
-
-
-// Relocate
-document.getElementById('rv-relocate').addEventListener('click', function() {
-  var btn = document.getElementById('rv-relocate');
-  btn.disabled = true;
-  btn.textContent = 'Relocating...';
-
-  fetch('/api/event/' + encodeURIComponent(reviewState.eventId) + '/relocate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ picks: reviewState.picks }),
-  })
-  .then(function(r) {
-    if (!r.ok) return r.json().then(function(d) { throw new Error(d.detail || 'Relocation failed'); });
-    return r.json();
-  })
-  .then(function(result) {
-    reviewState.relocated = true;
-    reviewState.locationResult = result.location;
-    reviewState.magnitudeResult = result.magnitude;
-    reviewState.dirty = false;
-    document.getElementById('rv-save').disabled = false;
-    showRelocationResults(result);
-    redrawAllReviewCanvases();
-    updateReviewMap();
-    updateMainMapEvent();
-  })
-  .catch(function(err) {
-    alert('Relocation failed: ' + err.message);
-  })
-  .finally(function() {
-    btn.disabled = false;
-    btn.textContent = 'Relocate';
-  });
-});
-
-function showRelocationResults(result) {
-  var panel = document.getElementById('rv-results');
-  panel.style.display = 'block';
-
-  var loc = result.location || {};
-  var mag = result.magnitude || {};
-  var grid = document.getElementById('rv-results-grid');
-  grid.innerHTML = [
-    { label: 'Latitude', value: loc.latitude != null ? loc.latitude.toFixed(4) : '-' },
-    { label: 'Longitude', value: loc.longitude != null ? loc.longitude.toFixed(4) : '-' },
-    { label: 'Depth', value: loc.depth_km != null ? loc.depth_km.toFixed(2) + ' km' : '-' },
-    { label: 'Time', value: loc.time ? loc.time.slice(0, 23) : '-' },
-    { label: 'ML', value: mag.ml != null ? mag.ml.toFixed(2) : '-' },
-    { label: 'ML err', value: mag.ml_err != null ? '\u00b1' + mag.ml_err.toFixed(2) : '-' },
-    { label: 'Picks used', value: loc.num_picks || '-' },
-    { label: 'ML stations', value: mag.num_ml_sta || '-' },
-  ].map(function(item) {
-    return '<div class="rr-item"><div class="rr-value">' + esc(item.value) + '</div><div class="rr-label">' + esc(item.label) + '</div></div>';
-  }).join('');
-
-  var tbody = document.getElementById('rv-residual-tbody');
-  var residuals = result.residuals || [];
-  tbody.innerHTML = residuals.map(function(r) {
-    var absR = Math.abs(r.residual_s);
-    var cls = absR < 0.5 ? 'residual-good' : absR < 1.0 ? 'residual-warn' : 'residual-bad';
-    return '<tr><td>' + esc(r.station) + '</td><td>' + esc(r.phase) + '</td>' +
-      '<td>' + r.observed_s.toFixed(3) + '</td><td>' + r.predicted_s.toFixed(3) + '</td>' +
-      '<td class="' + cls + '">' + r.residual_s.toFixed(3) + '</td></tr>';
-  }).join('');
+// ── Header buttons: state-aware enable / label ──────────────────
+function _rvSyncButtons() {
+  var n = reviewState.picks.length;
+  var reloc = _rvEl('rv-relocate');
+  reloc.disabled = n < 4;
+  reloc.title = n < 4 ? 'Need at least 4 picks to relocate (' + n + ' now)' : 'Relocate with NonLinLoc from the current picks (R)';
+  var save = _rvEl('rv-save');
+  save.disabled = !(reviewState.relocated && !reviewState.dirty);
+  save.title = reviewState.relocated && !reviewState.dirty ? 'Save the relocation and picks; stay on this event' :
+    reviewState.relocated ? 'Picks changed since the relocation: relocate again first' : 'Relocate first to enable Save';
+  var conf = _rvEl('rv-confirm');
+  var lbl = conf.querySelector('.btn-label');
+  if (reviewState.relocated && !reviewState.dirty) {
+    if (lbl) lbl.textContent = 'Confirm';
+    conf.title = 'Save the relocation, mark confirmed and open the next unreviewed event (c)';
+  } else if (reviewState.relocated) {
+    if (lbl) lbl.textContent = 'Confirm';
+    conf.title = 'Picks changed since the relocation: relocate again (R) or undo before confirming';
+  } else {
+    if (lbl) lbl.textContent = 'Confirm as-is';
+    conf.title = 'Keep the catalog location and picks, mark confirmed and open the next unreviewed event (c)';
+  }
 }
 
-// Layer group for great circle arcs on the main map (cleared on close)
+// ── Relocate ────────────────────────────────────────────────────
+function _rvRelocate() {
+  var btn = _rvEl('rv-relocate');
+  if (btn.disabled) { showNotice('Need at least 4 picks to relocate.', 'warn'); return; }
+  btn.disabled = true;
+  btn.classList.add('busy');
+  var id = reviewState.eventId;
+  postJSON('/api/event/' + encodeURIComponent(id) + '/relocate', { picks: reviewState.picks })
+    .then(function(result) {
+      if (reviewState.eventId !== id) return;
+      reviewState.relocated = true;
+      reviewState.locationResult = result.location;
+      reviewState.magnitudeResult = result.magnitude;
+      reviewState.residuals = result.residuals || [];
+      reviewState.dirty = false;
+      _rvRenderResults();
+      _rvRefreshLabels();
+      _rvRenderPickTable();
+      _rvScheduleRedraw();
+      updateReviewMap();
+      updateMainMapEvent();
+      _rvSyncButtons();
+    })
+    .catch(function(err) { showNotice('Relocation failed: ' + esc(err.message), 'bad'); })
+    .finally(function() { btn.classList.remove('busy'); _rvSyncButtons(); });
+}
+
+function _fmtDelta(v, digits, unit) {
+  if (v == null || isNaN(v)) return '—';
+  var s = (v > 0 ? '+' : '') + v.toFixed(digits);
+  return s + (unit || '');
+}
+
+function _rvRenderResults() {
+  var panel = _rvEl('rv-results');
+  if (!panel) return;
+  if (!reviewState.relocated || !reviewState.locationResult) { panel.hidden = true; return; }
+  panel.hidden = false;
+  var loc = reviewState.locationResult, mag = reviewState.magnitudeResult || {}, cat = reviewState.eventInfo;
+  var items = [
+    ['Latitude', loc.latitude != null ? loc.latitude.toFixed(4) : '—'],
+    ['Longitude', loc.longitude != null ? loc.longitude.toFixed(4) : '—'],
+    ['Depth', loc.depth_km != null ? loc.depth_km.toFixed(2) + ' km' : '—', loc.sigma_depth_km != null ? 'σ ' + loc.sigma_depth_km.toFixed(1) + ' km' : ''],
+    ['Origin time', loc.time ? String(loc.time).slice(11, 23) + ' UTC' : '—'],
+    ['ML', mag.ml != null ? mag.ml.toFixed(2) + (mag.ml_err != null ? ' ±' + mag.ml_err.toFixed(2) : '') : '—', mag.num_ml_sta ? mag.num_ml_sta + ' sta' : ''],
+    ['RMS', loc.sigma_time != null ? loc.sigma_time.toFixed(3) + ' s' : '—', loc.num_picks ? loc.num_picks + ' picks' : ''],
+  ];
+  if (loc.ellipse_major_km != null) items.push(['Error ellipse', loc.ellipse_major_km.toFixed(1) + ' × ' + (loc.ellipse_minor_km || 0).toFixed(1) + ' km', loc.ellipse_azimuth_deg != null ? 'az ' + Math.round(loc.ellipse_azimuth_deg) + '°' : '']);
+  if (cat && cat.latitude != null && loc.latitude != null) {
+    var moved = haversine_km(cat.latitude, cat.longitude, loc.latitude, loc.longitude);
+    var dDepth = (cat.depth_km != null && loc.depth_km != null) ? loc.depth_km - cat.depth_km : null;
+    var dT = (cat.time && loc.time) ? parseTimeStr(loc.time) - parseTimeStr(cat.time) : null;
+    var dML = (cat.magnitude != null && mag.ml != null) ? mag.ml - cat.magnitude : null;
+    items.push(['vs catalog', moved.toFixed(2) + ' km moved', 'depth ' + _fmtDelta(dDepth, 1, ' km') + ' · t ' + _fmtDelta(dT, 2, ' s') + ' · ML ' + _fmtDelta(dML, 2)]);
+  }
+  _rvEl('rv-results-grid').innerHTML = items.map(function(it) {
+    return '<div class="rr-item"><div class="rr-value">' + it[1] + (it[2] ? ' <span class="rr-sub">' + it[2] + '</span>' : '') + '</div><div class="rr-label">' + esc(it[0]) + '</div></div>';
+  }).join('');
+  _rvEl('rv-results-stale').hidden = !reviewState.dirty;
+}
+
+// ── Main-map echo of the relocation ─────────────────────────────
 var mainMapArcsLayer = L.layerGroup().addTo(map);
 
 function updateMainMapEvent() {
-  // Move the event dot on the main dashboard map to the relocated position
   if (!reviewState.locationResult || !reviewState.eventId) return;
   var loc = reviewState.locationResult;
   if (loc.latitude == null || loc.longitude == null) return;
   var mag = reviewState.magnitudeResult;
   var mlVal = (mag && mag.ml != null) ? mag.ml : 0;
 
-  // Collect layers to remove first (avoid modifying during iteration)
   var toRemove = [];
   eventLayer.eachLayer(function(layer) {
     var tip = layer.getTooltip && layer.getTooltip();
     if (tip) {
       var content = tip.getContent();
-      if (content && content.indexOf(reviewState.eventId) !== -1) {
-        toRemove.push(layer);
-      }
+      if (content && content.indexOf(reviewState.eventId) !== -1) toRemove.push(layer);
     }
   });
   toRemove.forEach(function(layer) { eventLayer.removeLayer(layer); });
 
-  var radius = 2 + mlVal * 1.5;
   L.circleMarker([loc.latitude, loc.longitude], {
-    radius: radius,
-    fillColor: eventColor(mlVal),
-    color: '#000',
-    weight: 1,
-    fillOpacity: 0.8
+    radius: 2 + mlVal * 1.5, fillColor: eventColor(mlVal), color: '#000', weight: 1, fillOpacity: 0.8,
   })
-  .bindTooltip(
-    '<b>' + esc(reviewState.eventId) + '</b><br>' + esc(loc.time || '') + '<br>M ' + mlVal.toFixed(1) + ' \u00b7 ' + (loc.depth_km != null ? loc.depth_km.toFixed(1) : '?') + ' km',
-    { className: '' }
-  )
+  .bindTooltip('<b>' + esc(reviewState.eventId) + '</b><br>' + esc(loc.time || '') + '<br>M ' + mlVal.toFixed(1) + ' · ' + (loc.depth_km != null ? loc.depth_km.toFixed(1) : '?') + ' km', { className: '' })
   .on('click', function() { showEventDetail(reviewState.eventId); })
   .addTo(eventLayer);
 
-  // Draw concentric distance circles on the main map
   mainMapArcsLayer.clearLayers();
-  var maxDist = 0;
-  var seenDist = {};
+  _rvAddDistanceRings(mainMapArcsLayer, loc.latitude, loc.longitude);
+}
+
+// Concentric distance rings out to the farthest station in the window.
+function _rvAddDistanceRings(layerGroup, lat, lon) {
+  var maxDist = 0, seen = {};
   reviewState.traces.forEach(function(tr) {
     if (tr.latitude == null || tr.longitude == null) return;
     var dk = tr.network + '.' + tr.station;
-    if (seenDist[dk]) return;
-    seenDist[dk] = true;
-    var d = haversine_km(loc.latitude, loc.longitude, tr.latitude, tr.longitude);
+    if (seen[dk]) return;
+    seen[dk] = true;
+    var d = haversine_km(lat, lon, tr.latitude, tr.longitude);
     if (d > maxDist) maxDist = d;
   });
   var ringStep = 10;
@@ -1311,22 +1108,11 @@ function updateMainMapEvent() {
   var numRings = Math.ceil(maxDist / ringStep);
   for (var ri = 1; ri <= numRings; ri++) {
     var ringKm = ri * ringStep;
-    mainMapArcsLayer.addLayer(L.circle([loc.latitude, loc.longitude], {
-      radius: ringKm * 1000,
-      color: '#64748b',
-      weight: 0.8,
-      opacity: 0.5,
-      fill: false,
-      dashArray: '4 4',
-      interactive: false,
+    layerGroup.addLayer(L.circle([lat, lon], {
+      radius: ringKm * 1000, color: '#64748b', weight: 0.8, opacity: 0.5, fill: false, dashArray: '4 4', interactive: false,
     }));
-    var labelLat = loc.latitude + (ringKm / 111.12);
-    mainMapArcsLayer.addLayer(L.marker([labelLat, loc.longitude], {
-      icon: L.divIcon({
-        className: '',
-        iconSize: [0, 0],
-        html: '<span style="font-size:9px;color:var(--muted);white-space:nowrap;position:relative;left:-12px;top:-6px">' + ringKm + 'km</span>',
-      }),
+    layerGroup.addLayer(L.marker([lat + (ringKm / 111.12), lon], {
+      icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<span class="rv-ring-label">' + ringKm + ' km</span>' }),
       interactive: false,
     }));
   }
@@ -1335,8 +1121,8 @@ function updateMainMapEvent() {
 // ── Review Map ──────────────────────────────────────────────────
 var reviewMap = null;
 var reviewMapLayers = L.layerGroup();
-
 var _reviewTileLayer = null;
+
 function initReviewMap() {
   if (reviewMap) return;
   reviewMap = L.map('rv-map-container', { zoomControl: true }).setView([31.85, -106.40], 10);
@@ -1344,243 +1130,168 @@ function initReviewMap() {
   reviewMapLayers.addTo(reviewMap);
 }
 
+// Horizontal error ellipse (semi-axes in km, azimuth of the major axis
+// clockwise from north) as a lat/lon polygon.
+function _rvEllipsePoints(lat, lon, aKm, bKm, azDeg, n) {
+  n = n || 48;
+  var th = (azDeg || 0) * Math.PI / 180;
+  var kmPerDegLat = 111.32, kmPerDegLon = 111.32 * Math.cos(lat * Math.PI / 180);
+  var pts = [];
+  for (var i = 0; i < n; i++) {
+    var t = (i / n) * 2 * Math.PI;
+    var along = aKm * Math.cos(t), across = bKm * Math.sin(t);
+    var east = along * Math.sin(th) + across * Math.cos(th);
+    var north = along * Math.cos(th) - across * Math.sin(th);
+    pts.push([lat + north / kmPerDegLat, lon + east / kmPerDegLon]);
+  }
+  return pts;
+}
+
 function updateReviewMap() {
   if (!reviewMap) initReviewMap();
-
   reviewMapLayers.clearLayers();
 
-  // Determine event location: relocated or catalog
-  var evLat = null, evLon = null;
-  if (reviewState.locationResult && reviewState.locationResult.latitude != null) {
-    evLat = reviewState.locationResult.latitude;
-    evLon = reviewState.locationResult.longitude;
-  } else if (reviewState.eventLat != null) {
-    evLat = reviewState.eventLat;
-    evLon = reviewState.eventLon;
-  }
-
-  // Collect unique stations from traces
-  var seenSta = {};
-  var bounds = [];
+  var loc = _rvBestLoc();
+  var seenSta = {}, bounds = [];
+  var withPicks = {};
+  reviewState.picks.forEach(function(p) { withPicks[p.network + '.' + p.station] = 1; });
   reviewState.traces.forEach(function(tr) {
     if (tr.latitude == null || tr.longitude == null) return;
     var key = tr.network + '.' + tr.station;
     if (seenSta[key]) return;
     seenSta[key] = true;
-    var marker = L.marker([tr.latitude, tr.longitude], { icon: stationIcon('#3b82f6') });
-    marker.bindTooltip(key, { permanent: false, direction: 'top', className: 'station-tooltip' });
+    var marker = L.marker([tr.latitude, tr.longitude], { icon: stationIcon(withPicks[key] ? '#3b82f6' : '#94a3b8') });
+    marker.bindTooltip(key + (withPicks[key] ? '' : ' · no picks'), { permanent: false, direction: 'top', className: 'station-tooltip' });
+    marker.on('click', function() { _rvFocusStation(tr.network, tr.station); });
     reviewMapLayers.addLayer(marker);
     bounds.push([tr.latitude, tr.longitude]);
   });
 
-  // Event marker
-  if (evLat != null && evLon != null) {
-    var evLatLng = [evLat, evLon];
+  if (loc) {
+    var evLatLng = [loc.lat, loc.lon];
     bounds.push(evLatLng);
-
-    var evIcon = L.divIcon({
-      className: '',
-      iconSize: [18, 18],
-      iconAnchor: [9, 9],
-      html: '<svg width="18" height="18" viewBox="0 0 18 18"><polygon points="9,1 11.5,6.5 17,7.2 13,11 14,16.5 9,13.8 4,16.5 5,11 1,7.2 6.5,6.5" fill="#fbbf24" stroke="#fff" stroke-width="0.8"/></svg>'
-    });
-    reviewMapLayers.addLayer(L.marker(evLatLng, { icon: evIcon }).bindTooltip('Event', { direction: 'top' }));
-
-    // Concentric distance circles around epicenter
-    // Find max station distance to determine ring range
-    var maxDist = 0;
-    var seenDist = {};
-    reviewState.traces.forEach(function(tr) {
-      if (tr.latitude == null || tr.longitude == null) return;
-      var dk = tr.network + '.' + tr.station;
-      if (seenDist[dk]) return;
-      seenDist[dk] = true;
-      var d = haversine_km(evLat, evLon, tr.latitude, tr.longitude);
-      if (d > maxDist) maxDist = d;
-    });
-
-    // Draw rings at regular intervals
-    var ringStep = 10; // km
-    if (maxDist > 100) ringStep = 25;
-    if (maxDist > 250) ringStep = 50;
-    var numRings = Math.ceil(maxDist / ringStep);
-    for (var ri = 1; ri <= numRings; ri++) {
-      var ringKm = ri * ringStep;
-      var circle = L.circle(evLatLng, {
-        radius: ringKm * 1000, // meters
-        color: '#64748b',
-        weight: 0.8,
-        opacity: 0.5,
-        fill: false,
-        dashArray: '4 4',
-        interactive: false,
-      });
-      reviewMapLayers.addLayer(circle);
-      // Label at top of circle
-      var labelLat = evLat + (ringKm / 111.12);
-      reviewMapLayers.addLayer(L.marker([labelLat, evLon], {
-        icon: L.divIcon({
-          className: '',
-          iconSize: [0, 0],
-          html: '<span style="font-size:9px;color:var(--muted);white-space:nowrap;position:relative;left:-12px;top:-6px">' + ringKm + 'km</span>',
-        }),
-        interactive: false,
-      }));
+    var r = reviewState.locationResult;
+    if (reviewState.relocated && r && reviewState.eventLat != null) {
+      // Catalog position (hollow) → relocated position, plus the error ellipse.
+      var catLatLng = [reviewState.eventLat, reviewState.eventLon];
+      reviewMapLayers.addLayer(L.polyline([catLatLng, evLatLng], { color: '#fbbf24', weight: 1.5, dashArray: '3 4', interactive: false }));
+      reviewMapLayers.addLayer(L.circleMarker(catLatLng, { radius: 6, color: '#fbbf24', weight: 1.5, fill: false, interactive: true })
+        .bindTooltip('Catalog location', { direction: 'top' }));
+      if (r.ellipse_major_km) {
+        reviewMapLayers.addLayer(L.polygon(_rvEllipsePoints(loc.lat, loc.lon, r.ellipse_major_km, r.ellipse_minor_km || r.ellipse_major_km, r.ellipse_azimuth_deg), {
+          color: '#fbbf24', weight: 1, fillColor: '#fbbf24', fillOpacity: 0.12, interactive: false,
+        }));
+      }
+      bounds.push(catLatLng);
     }
+    var evIcon = L.divIcon({
+      className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+      html: '<svg width="18" height="18" viewBox="0 0 18 18"><polygon points="9,1 11.5,6.5 17,7.2 13,11 14,16.5 9,13.8 4,16.5 5,11 1,7.2 6.5,6.5" fill="#fbbf24" stroke="#fff" stroke-width="0.8"/></svg>',
+    });
+    reviewMapLayers.addLayer(L.marker(evLatLng, { icon: evIcon }).bindTooltip(reviewState.relocated ? 'Relocated' : 'Catalog location', { direction: 'top' }));
+    _rvAddDistanceRings(reviewMapLayers, loc.lat, loc.lon);
   }
 
-  if (bounds.length > 1) {
-    reviewMap.fitBounds(bounds, { padding: [20, 20] });
-  } else if (bounds.length === 1) {
-    reviewMap.setView(bounds[0], 10);
-  }
+  if (bounds.length > 1) reviewMap.fitBounds(bounds, { padding: [20, 20] });
+  else if (bounds.length === 1) reviewMap.setView(bounds[0], 10);
 }
 
+// ── Save / Confirm / Reject / Close ─────────────────────────────
+function _rvSaveBody(status) {
+  return {
+    picks: reviewState.picks,
+    location: reviewState.locationResult,
+    magnitude: reviewState.magnitudeResult,
+    review_status: status,
+    event_type: _rvEl('rv-event-type').value,
+  };
+}
 
-// Save
-document.getElementById('rv-save').addEventListener('click', function() {
-  if (!reviewState.relocated) {
-    alert('Please relocate first before saving.');
-    return;
-  }
-  var btn = document.getElementById('rv-save');
-  btn.disabled = true;
-  btn.textContent = 'Saving...';
-
-  fetch('/api/event/' + encodeURIComponent(reviewState.eventId) + '/save', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      picks: reviewState.picks,
-      location: reviewState.locationResult,
-      magnitude: reviewState.magnitudeResult,
-      review_status: 'confirmed',
-      event_type: document.getElementById('rv-event-type').value,
-    }),
-  })
-  .then(function(r) {
-    if (!r.ok) return r.json().then(function(d) { throw new Error(d.detail || 'Save failed'); });
-    return r.json();
-  })
-  .then(function(data) {
-    reviewState.picksModified = false;
-    document.getElementById('rv-unsaved-dot').classList.remove('active');
-    btn.textContent = 'Saved!';
-    setTimeout(function() { btn.textContent = 'Save'; }, 2000);
-    if (data && data.duplicate_warning) {
-      alert('Saved, but: ' + data.duplicate_warning);
-    }
-    // Refresh dashboard data
-    pollData();
-    pollSlow();
-    // Refresh catalog if loaded
-    if (tabDataLoaded.catalog) loadCatalogTable();
-  })
-  .catch(function(err) {
-    alert('Save failed: ' + err.message);
-    btn.textContent = 'Save';
-    btn.disabled = false;
-  });
-});
-
-// Close
-document.getElementById('rv-close').addEventListener('click', function() {
-  if (reviewState.picksModified) {
-    if (!confirm('You have unsaved pick changes. Close anyway?')) return;
-  }
+function _rvAfterDecision() {
   reviewState.picksModified = false;
-  document.getElementById('rv-unsaved-dot').classList.remove('active');
-  document.getElementById('review-overlay').classList.remove('visible');
-  // Clear map layers on close
+  _rvEl('rv-unsaved-dot').classList.remove('active');
+  pollData();
+  if (tabDataLoaded.catalog) loadCatalogTable();
+}
+
+function _rvSave() {
+  if (!reviewState.relocated || reviewState.dirty) { showNotice('Relocate first (R); Save stores the relocation.', 'warn'); return; }
+  var btn = _rvEl('rv-save');
+  btn.disabled = true; btn.classList.add('busy');
+  var id = reviewState.eventId;
+  postJSON('/api/event/' + encodeURIComponent(id) + '/save', _rvSaveBody('confirmed'))
+    .then(function(data) {
+      if (reviewState.eventId !== id) return;
+      _rvAfterDecision();
+      pollSlow();
+      showNotice('Saved ' + esc(id) + (data && data.duplicate_warning ? ' — ' + esc(data.duplicate_warning) : ''), data && data.duplicate_warning ? 'warn' : 'ok');
+      _rvLoadEventInfo();
+    })
+    .catch(function(err) { showNotice('Save failed: ' + esc(err.message), 'bad'); })
+    .finally(function() { btn.classList.remove('busy'); _rvSyncButtons(); });
+}
+
+function _rvConfirm() {
+  if (reviewState.relocated && reviewState.dirty) { showNotice('Picks changed since the relocation. Relocate again (R) or undo (Ctrl+Z) before confirming.', 'warn'); return; }
+  var btn = _rvEl('rv-confirm');
+  btn.disabled = true; btn.classList.add('busy');
+  var id = reviewState.eventId;
+  var req = reviewState.relocated
+    ? postJSON('/api/event/' + encodeURIComponent(id) + '/save', _rvSaveBody('confirmed'))
+    : postJSON('/api/event/' + encodeURIComponent(id) + '/review-status', (function() {
+        var b = { status: 'confirmed' };
+        var t = _rvEl('rv-event-type').value;
+        if (t !== 'undetermined') b.event_type = t;
+        return b;
+      })());
+  req.then(function(data) {
+      if (reviewState.eventId !== id) return;
+      _rvAfterDecision();
+      showNotice('Confirmed ' + esc(id) + (reviewState.relocated ? '' : ' (catalog location kept)') + (data && data.duplicate_warning ? ' — ' + esc(data.duplicate_warning) : ''), 'ok');
+      advanceToNextUnreviewed();
+    })
+    .catch(function(err) { showNotice('Confirm failed: ' + esc(err.message), 'bad'); })
+    .finally(function() { btn.disabled = false; btn.classList.remove('busy'); });
+}
+
+function _rvReject() {
+  var btn = _rvEl('rv-reject');
+  btn.disabled = true; btn.classList.add('busy');
+  var id = reviewState.eventId;
+  var body = { status: 'rejected' };
+  var evTypeVal = _rvEl('rv-event-type').value;
+  if (evTypeVal !== 'undetermined') body.event_type = evTypeVal;
+  postJSON('/api/event/' + encodeURIComponent(id) + '/review-status', body)
+    .then(function() {
+      if (reviewState.eventId !== id) return;
+      _rvAfterDecision();
+      showNotice('Rejected ' + esc(id), 'ok');
+      advanceToNextUnreviewed();
+    })
+    .catch(function(err) { showNotice('Reject failed: ' + esc(err.message), 'bad'); })
+    .finally(function() { btn.disabled = false; btn.classList.remove('busy'); });
+}
+
+function closeReviewMode() {
+  reviewState.picksModified = false;
+  _rvEl('rv-unsaved-dot').classList.remove('active');
+  _rvEl('review-overlay').classList.remove('visible');
   if (reviewMapLayers) reviewMapLayers.clearLayers();
   if (mainMapArcsLayer) mainMapArcsLayer.clearLayers();
-});
+}
 
-// Undo/Redo button click handlers
-document.getElementById('rv-undo').addEventListener('click', function() { undo(); });
-document.getElementById('rv-redo').addEventListener('click', function() { redo(); });
-
-// Confirm handler — same as Save but sends review_status: "confirmed"
-document.getElementById('rv-confirm').addEventListener('click', function() {
-  if (!reviewState.relocated) {
-    alert('Please relocate first before confirming.');
-    return;
-  }
-  var btn = document.getElementById('rv-confirm');
-  btn.disabled = true;
-  btn.textContent = 'Confirming...';
-
-  fetch('/api/event/' + encodeURIComponent(reviewState.eventId) + '/save', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      picks: reviewState.picks,
-      location: reviewState.locationResult,
-      magnitude: reviewState.magnitudeResult,
-      review_status: 'confirmed',
-      event_type: document.getElementById('rv-event-type').value,
-    }),
-  })
-  .then(function(r) {
-    if (!r.ok) return r.json().then(function(d) { throw new Error(d.detail || 'Confirm failed'); });
-    return r.json();
-  })
-  .then(function() {
-    reviewState.picksModified = false;
-    document.getElementById('rv-unsaved-dot').classList.remove('active');
-    btn.textContent = '\u2713 Confirmed!';
-    setTimeout(function() { btn.textContent = '\u2713 Confirm'; btn.disabled = false; }, 1500);
-    pollData();
-    if (tabDataLoaded.catalog) loadCatalogTable();
-    advanceToNextUnreviewed();
-  })
-  .catch(function(err) {
-    alert('Confirm failed: ' + err.message);
-    btn.textContent = '\u2713 Confirm';
-    btn.disabled = false;
-  });
-});
-
-// Reject handler — quick status update, no relocation required
-document.getElementById('rv-reject').addEventListener('click', function() {
-  var btn = document.getElementById('rv-reject');
-  btn.disabled = true;
-  btn.textContent = 'Rejecting...';
-
-  var rejectBody = { status: 'rejected' };
-  var evTypeVal = document.getElementById('rv-event-type').value;
-  if (evTypeVal !== 'undetermined') rejectBody.event_type = evTypeVal;
-
-  fetch('/api/event/' + encodeURIComponent(reviewState.eventId) + '/review-status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(rejectBody),
-  })
-  .then(function(r) {
-    if (!r.ok) return r.json().then(function(d) { throw new Error(d.detail || 'Reject failed'); });
-    return r.json();
-  })
-  .then(function() {
-    reviewState.picksModified = false;
-    document.getElementById('rv-unsaved-dot').classList.remove('active');
-    btn.textContent = '\u2717 Rejected!';
-    setTimeout(function() { btn.textContent = '\u2717 Reject'; btn.disabled = false; }, 1500);
-    pollData();
-    if (tabDataLoaded.catalog) loadCatalogTable();
-    advanceToNextUnreviewed();
-  })
-  .catch(function(err) {
-    alert('Reject failed: ' + err.message);
-    btn.textContent = '\u2717 Reject';
-    btn.disabled = false;
-  });
-});
+function _rvRequestClose() {
+  if (!reviewState.picksModified) { closeReviewMode(); return; }
+  confirmDialog({
+    title: 'Discard pick changes?',
+    message: 'This event has unsaved pick edits. Closing drops them; Confirm or Save keeps them.',
+    okLabel: 'Discard and close', danger: true,
+  }).then(function(ok) { if (ok) closeReviewMode(); });
+}
 
 // Triage chip: shown on unreviewed rows only (reviewed rows carry a human
 // decision that supersedes the automatic label). Hover for the reason.
 function triageChip(e) {
-  // auto_reject is carried by the status pill (statusPill → "Auto-rejected");
-  // only a soft flag still needs its own chip.
   if (e.review_status || !e.triage || e.triage === 'ok' || e.triage === 'auto_reject') return '';
   return '<span class="triage-chip triage-flag" title="' + esc(e.triage_reason || '') + '">flag</span>';
 }
@@ -1595,19 +1306,17 @@ function detectorChip(e) {
 }
 
 // ── Review queue ────────────────────────────────────────────────
-// Count of unreviewed events; drives the "Review next" button in the
-// catalog toolbar and the counter chip in the review header.
 function updateReviewQueueCount() {
   fetchJSON('/api/catalog?review_status=queue&per_page=1')
     .then(function(data) {
       var n = (data && data.total) || 0;
-      var btn = document.getElementById('cat-review-next');
+      var btn = _rvEl('cat-review-next');
       if (btn) {
         btn.hidden = n === 0;
-        var c = document.getElementById('cat-queue-count');
+        var c = _rvEl('cat-queue-count');
         if (c) c.textContent = '(' + n + ')';
       }
-      var chip = document.getElementById('rv-queue');
+      var chip = _rvEl('rv-queue');
       if (chip) {
         chip.textContent = n > 0 ? n + ' in queue' : 'queue clear';
         chip.classList.toggle('rv-queue-clear', n === 0);
@@ -1616,84 +1325,163 @@ function updateReviewQueueCount() {
     .catch(function() {});
 }
 
-// Auto-advance to next unreviewed event
 function advanceToNextUnreviewed() {
   updateReviewQueueCount();
   fetchJSON('/api/catalog?review_status=queue&per_page=1&sort_by=time&sort_order=asc')
     .then(function(data) {
       if (data && data.events && data.events.length > 0) {
-        var nextId = data.events[0].event_id;
-        openReviewMode(nextId);
+        openReviewMode(data.events[0].event_id);
       } else {
-        alert('All events reviewed!');
-        document.getElementById('review-overlay').classList.remove('visible');
-        if (reviewMapLayers) reviewMapLayers.clearLayers();
-        if (mainMapArcsLayer) mainMapArcsLayer.clearLayers();
+        showNotice('Queue clear: every event has been reviewed.', 'ok');
+        closeReviewMode();
       }
     })
     .catch(function() {});
 }
 
-// Keyboard shortcuts in review mode
-document.addEventListener('keydown', function(e) {
-  if (!document.getElementById('review-overlay').classList.contains('visible')) return;
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+// ── Wiring ──────────────────────────────────────────────────────
+function _rvSetPickMode(mode) {
+  reviewState.pickMode = mode;
+  document.querySelectorAll('.pick-mode-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-mode') === mode); });
+  _rvSyncViewControls();
+}
 
-  var key = e.key.toLowerCase();
+document.querySelectorAll('.pick-mode-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() { _rvSetPickMode(btn.getAttribute('data-mode')); });
+});
+_rvEl('rv-zoom-reset').addEventListener('click', rvResetView);
+_rvEl('rv-align').addEventListener('click', function(ev) {
+  var b = ev.target.closest('[data-align]'); if (b) rvSetAlign(b.getAttribute('data-align'));
+});
+_rvEl('rv-scale').addEventListener('click', function() { rvSetScale(reviewState.scale === 'auto' ? 'common' : 'auto'); });
+_rvEl('rv-gain').addEventListener('click', function() { rvSetGain(1); });
+_rvEl('rv-gain-up').addEventListener('click', function() { rvSetGain(reviewState.gain * 1.5); });
+_rvEl('rv-gain-down').addEventListener('click', function() { rvSetGain(reviewState.gain / 1.5); });
+_rvEl('rv-filter-presets').addEventListener('click', function(ev) {
+  var b = ev.target.closest('[data-f]'); if (!b) return;
+  var f = b.getAttribute('data-f').split(',');
+  _rvEl('rv-fmin').value = f[0] || '';
+  _rvEl('rv-fmax').value = f[1] || '';
+  document.querySelectorAll('#rv-filter-presets .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+  if (reviewState.eventId) loadReviewWaveforms();
+});
+['rv-channel', 'rv-spectrogram'].forEach(function(id) {
+  _rvEl(id).addEventListener('change', function() { if (reviewState.eventId) loadReviewWaveforms(); });
+});
+['rv-before', 'rv-after', 'rv-fmin', 'rv-fmax'].forEach(function(id) {
+  _rvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (reviewState.eventId) loadReviewWaveforms(); } });
+});
+_rvEl('rv-reload').addEventListener('click', function() { if (reviewState.eventId) loadReviewWaveforms(); });
+_rvEl('rv-relocate').addEventListener('click', _rvRelocate);
+_rvEl('rv-save').addEventListener('click', _rvSave);
+_rvEl('rv-confirm').addEventListener('click', _rvConfirm);
+_rvEl('rv-reject').addEventListener('click', _rvReject);
+_rvEl('rv-close').addEventListener('click', _rvRequestClose);
+_rvEl('rv-undo').addEventListener('click', undo);
+_rvEl('rv-redo').addEventListener('click', redo);
 
-  // Undo: Ctrl+Z
-  if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey) {
-    undo();
-    e.preventDefault();
-    return;
-  }
-  // Redo: Ctrl+Y or Ctrl+Shift+Z
-  if ((e.ctrlKey || e.metaKey) && (key === 'y' || (key === 'z' && e.shiftKey))) {
-    redo();
-    e.preventDefault();
-    return;
-  }
+// Pick table: click a row to jump to the station, hover to highlight the
+// pick on its canvas, × to delete.
+(function() {
+  var tbody = _rvEl('rv-picks-body');
+  if (!tbody) return;
+  tbody.addEventListener('click', function(ev) {
+    var del = ev.target.closest('[data-del]');
+    if (del) {
+      var i = parseInt(del.getAttribute('data-del'), 10);
+      var p = reviewState.picks[i]; if (!p) return;
+      pushUndo();
+      reviewState.picks.splice(i, 1);
+      reviewState._hiPick = null;
+      _rvAfterPicksChanged(true, p.network, p.station);
+      return;
+    }
+    var tr = ev.target.closest('tr[data-sta]');
+    if (tr) _rvFocusStation(tr.getAttribute('data-net'), tr.getAttribute('data-sta'));
+  });
+  tbody.addEventListener('keydown', function(ev) {
+    var tr = ev.target.closest('tr[data-sta]'); if (!tr) return;
+    if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); _rvFocusStation(tr.getAttribute('data-net'), tr.getAttribute('data-sta')); }
+    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && tr.hasAttribute('data-i')) {
+      ev.preventDefault(); ev.stopPropagation();
+      var b = tr.querySelector('[data-del]'); if (b) b.click();
+    }
+  });
+  var hoverRow = null;
+  tbody.addEventListener('mouseover', function(ev) {
+    var tr = ev.target.closest('tr[data-i]');
+    if (tr === hoverRow) return;
+    var prev = reviewState._hiPick;
+    hoverRow = tr;
+    reviewState._hiPick = tr ? reviewState.picks[parseInt(tr.getAttribute('data-i'), 10)] || null : null;
+    if (prev && prev !== reviewState._hiPick) redrawStationCanvases(prev.network, prev.station);
+    if (reviewState._hiPick) redrawStationCanvases(reviewState._hiPick.network, reviewState._hiPick.station);
+  });
+  tbody.addEventListener('mouseleave', function() {
+    hoverRow = null;
+    var prev = reviewState._hiPick;
+    reviewState._hiPick = null;
+    if (prev) redrawStationCanvases(prev.network, prev.station);
+  });
+})();
 
-  // Pick mode keyboard shortcuts
-  var modeMap = { p: 'addP', s: 'addS', d: 'delete', g: 'drag', z: 'zoom' };
-  if (modeMap[key]) {
-    reviewState.pickMode = modeMap[key];
-    _rvSyncModeClass();
-    document.querySelectorAll('.pick-mode-btn').forEach(function(b) {
-      b.classList.toggle('active', b.getAttribute('data-mode') === modeMap[key]);
-    });
-    e.preventDefault();
-  } else if (key === 'r') {
-    document.getElementById('rv-relocate').click();
-    e.preventDefault();
-  } else if (key === 'c') {
-    document.getElementById('rv-confirm').click();
-    e.preventDefault();
-  } else if (key === 'x') {
-    document.getElementById('rv-reject').click();
-    e.preventDefault();
-  } else if (key === 'n') {
-    advanceToNextUnreviewed();
-    e.preventDefault();
-  } else if (key === '+' || key === '=') {
-    var vc = _rvCurrentView(); if (vc) rvZoomAt((vc.start + vc.end) / 2, 0.5);
-    e.preventDefault();
-  } else if (key === '-' || key === '_') {
-    var vo = _rvCurrentView(); if (vo) rvZoomAt((vo.start + vo.end) / 2, 2);
-    e.preventDefault();
-  } else if (key === '0') {
-    rvResetView();
-    e.preventDefault();
-  } else if (key === 'arrowleft' || key === 'arrowright') {
-    rvPan(key === 'arrowleft' ? -0.2 : 0.2);
-    e.preventDefault();
-  } else if (key === 'escape') {
-    if (reviewState.view) { rvResetView(); return; }   // first Esc fits, second closes
-    document.getElementById('rv-close').click();
+// Trace labels: helicorder link.
+_rvEl('rv-body').addEventListener('click', function(ev) {
+  var b = ev.target.closest('.rv-heli'); if (!b) return;
+  var day = reviewState.eventTime ? String(reviewState.eventTime).slice(0, 10) : null;
+  var sta = b.getAttribute('data-sta');
+  if (reviewState.picksModified) {
+    confirmDialog({ title: 'Leave review?', message: 'This event has unsaved pick edits. Opening the helicorder closes review and drops them.', okLabel: 'Discard and open', danger: true })
+      .then(function(ok) { if (ok) { closeReviewMode(); openHelicorderFor(sta, day); } });
+  } else {
+    closeReviewMode();
+    openHelicorderFor(sta, day);
   }
 });
 
-// Reload waveforms
-document.getElementById('rv-reload').addEventListener('click', function() {
-  if (reviewState.eventId) loadReviewWaveforms();
+// Canvases are sized to their CSS box; redraw when the trace column resizes.
+if (window.ResizeObserver) {
+  new ResizeObserver(function() {
+    if (_rvEl('review-overlay').classList.contains('visible') && reviewState.traces.length) _rvScheduleRedraw();
+  }).observe(_rvEl('rv-body'));
+}
+
+// Keyboard shortcuts in review mode
+document.addEventListener('keydown', function(e) {
+  if (!_rvEl('review-overlay').classList.contains('visible')) return;
+  if (document.querySelector('.modal-overlay.open')) return;
+  var tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (e.target.closest && e.target.closest('#rv-picks-body')) {
+    if (e.key === 'Enter' || e.key === 'Delete' || e.key === 'Backspace') return;   // handled by the table
+  }
+
+  var key = e.key.toLowerCase();
+
+  if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey) { undo(); e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && (key === 'y' || (key === 'z' && e.shiftKey))) { redo(); e.preventDefault(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  var modeMap = { p: 'addP', s: 'addS', d: 'delete', g: 'drag', z: 'zoom' };
+  if (modeMap[key]) { _rvSetPickMode(modeMap[key]); e.preventDefault(); return; }
+  switch (key) {
+    case 'r': _rvRelocate(); break;
+    case 'c': _rvConfirm(); break;
+    case 'x': _rvReject(); break;
+    case 'n': advanceToNextUnreviewed(); break;
+    case 'a': rvSetAlign(reviewState.align === 'p' ? 'ot' : 'p'); break;
+    case 't': rvSetScale(reviewState.scale === 'auto' ? 'common' : 'auto'); break;
+    case '+': case '=': { var vc = _rvCurrentView(); if (vc) rvZoomAt((vc.start + vc.end) / 2, 0.5); break; }
+    case '-': case '_': { var vo = _rvCurrentView(); if (vo) rvZoomAt((vo.start + vo.end) / 2, 2); break; }
+    case '0': rvResetView(); break;
+    case 'arrowleft': rvPan(-0.2); break;
+    case 'arrowright': rvPan(0.2); break;
+    case 'arrowup': rvSetGain(reviewState.gain * 1.5); break;
+    case 'arrowdown': rvSetGain(reviewState.gain / 1.5); break;
+    case 'escape':
+      if (reviewState.view) { rvResetView(); break; }   // first Esc fits, second closes
+      _rvRequestClose(); break;
+    default: return;
+  }
+  e.preventDefault();
 });

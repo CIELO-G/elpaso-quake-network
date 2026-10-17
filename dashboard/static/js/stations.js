@@ -288,15 +288,21 @@ function renderStationDrawer(station) {
   el.innerHTML = html;
 }
 
-function openHelicorderFor(station) {
+// Jump to a station's helicorder; `date` (YYYY-MM-DD, UTC) optional. The
+// first visit initialises the tab asynchronously, so both are also left in
+// _heliPreselect* for initHelicorderTab to honour.
+function openHelicorderFor(station, date) {
   _heliPreselect = station;
+  _heliPreselectDate = date || null;
   switchTab('helicorder');
+  if (date) document.getElementById('heli-date').value = date;
   if (document.getElementById('heli-station').options.length) {
     document.getElementById('heli-station').value = station;
     loadHelicorder();
   }
 }
 var _heliPreselect = null;
+var _heliPreselectDate = null;
 
 // ── Wiring ──────────────────────────────────────────────────────
 (function wireStationsTab() {

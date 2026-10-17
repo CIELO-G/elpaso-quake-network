@@ -7,10 +7,18 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.2.0';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.2.0', date: '2026-10-16', items: [
+    'Review mode: align traces on origin time or on each station\u2019s P; per-trace or common amplitude scale with gain; cursor readout shows offset, UTC clock and amplitude.',
+    'Review mode: pick table with residuals under the map (click to jump, hover to highlight, delete); trace labels list picks; stations without picks called out.',
+    'Review mode: predicted P / S guides from the current location; relocation shows RMS, error ellipse and the change versus the catalog; ellipse and catalog position drawn on the map.',
+    'Review mode: state-aware Relocate / Save / Confirm; "Confirm as-is" keeps the catalog location; dialogs and toasts replace browser alerts.',
+    'Waveviewer and event waveforms: drag-to-zoom, Ctrl+wheel, pan, gain and common scale; previous / next / latest window; last query remembered; full-resolution samples for short windows.',
+    'Waveforms draw a min/max envelope when denser than the pixels, so narrow spikes never vanish; canvases redraw on resize.',
+  ]},
   { version: '1.1.0', date: '2026-10-16', items: [
     'Monitor: tabs and range tools on one row, one state-aware pipeline control, compact zoom with Fit network, collapsible legend, basemap and layer choices remembered.',
     'Stations tab: sortable asset grid with latency, coverage and detections; detail drawer; add / retire with dry-run preview.',
@@ -81,10 +89,41 @@ function _fillSystemFacts(el) {
 var SHORTCUTS = [
   ['Catalog', [['↑ ↓  Home End', 'Move between rows'], ['PgUp PgDn', 'Previous / next page'], ['Enter', 'Open on the map'], ['R', 'Open in review mode'], ['W', 'Open waveforms']]],
   ['Stations', [['↑ ↓', 'Move between rows'], ['Enter', 'Select station'], ['H', 'Open its helicorder']]],
-  ['Review — picking', [['P / S', 'Add P or S pick on click'], ['D', 'Delete-pick mode'], ['G', 'Drag-pick mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo']]],
-  ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window']]],
-  ['Review — decisions', [['R', 'Relocate'], ['c', 'Confirm event'], ['x', 'Reject event'], ['n', 'Next unreviewed'], ['Esc', 'Fit, then close']]],
+  ['Waveviewer / Waveforms', [['drag', 'Zoom to a span (shows Δt)'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['double-click / 0', 'Fit the whole window'], ['+ / −  ← →', 'Zoom / pan'], ['↑ ↓', 'Gain up / down'], ['T', 'Per-trace / common scale']]],
+  ['Review — picking', [['P / S', 'Add P or S pick on click'], ['D', 'Delete-pick mode'], ['G', 'Drag-pick mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Delete (pick table)', 'Delete the focused pick']]],
+  ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×, double-click fits'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window'], ['A', 'Align on origin time / on P'], ['T', 'Per-trace / common scale'], ['↑ ↓', 'Gain up / down']]],
+  ['Review — decisions', [['R', 'Relocate'], ['c', 'Confirm (as-is when not relocated) and open next'], ['x', 'Reject and open next'], ['n', 'Next unreviewed'], ['Esc', 'Fit, then close']]],
 ];
+
+// ── Confirm dialog ──────────────────────────────────────────────
+// confirmDialog({title, message, okLabel, cancelLabel, danger}) → Promise<boolean>.
+// Replaces window.confirm(): styled, theme-aware, Esc / backdrop = cancel.
+var _confirmResolve = null;
+function confirmDialog(opts) {
+  opts = opts || {};
+  var m = document.getElementById('confirm-modal');
+  if (!m) return Promise.resolve(window.confirm(opts.message || opts.title || 'Continue?'));
+  if (_confirmResolve) _confirmResolve(false);
+  document.getElementById('confirm-title').textContent = opts.title || 'Confirm';
+  document.getElementById('confirm-message').textContent = opts.message || '';
+  var ok = document.getElementById('confirm-ok'), cancel = document.getElementById('confirm-cancel');
+  ok.textContent = opts.okLabel || 'OK';
+  cancel.textContent = opts.cancelLabel || 'Cancel';
+  ok.classList.toggle('sa-danger', !!opts.danger);
+  // Open on the next tick: the keypress that asked for the dialog (Esc in
+  // review mode) must not also be the keypress that cancels it.
+  var p = new Promise(function(resolve) { _confirmResolve = resolve; });
+  setTimeout(function() {
+    if (_confirmResolve) { m.classList.add('open'); (opts.danger ? cancel : ok).focus(); }
+  }, 0);
+  return p;
+}
+function _confirmFinish(val) {
+  var m = document.getElementById('confirm-modal');
+  if (m) m.classList.remove('open');
+  var r = _confirmResolve; _confirmResolve = null;
+  if (r) r(val);
+}
 
 function openShortcutsDialog() {
   var body = document.getElementById('shortcuts-body');
@@ -168,7 +207,15 @@ function _renderLog() {
   document.addEventListener('keydown', function(e) {
     if (e.key !== 'Escape') return;
     ['about-modal', 'shortcuts-modal', 'settings-modal', 'logs-modal'].forEach(_dlgClose);
+    var cmEl = document.getElementById('confirm-modal');
+    if (_confirmResolve && cmEl && cmEl.classList.contains('open')) _confirmFinish(false);
   });
+  var cm = document.getElementById('confirm-modal');
+  if (cm) {
+    cm.addEventListener('click', function(e) { if (e.target === cm) _confirmFinish(false); });
+    document.getElementById('confirm-ok').addEventListener('click', function() { _confirmFinish(true); });
+    document.getElementById('confirm-cancel').addEventListener('click', function() { _confirmFinish(false); });
+  }
 
   // Settings controls
   var sm = document.getElementById('settings-modal');

@@ -436,7 +436,7 @@
   /* backfill modal */
   .modal-overlay {
     display: none; position: fixed; inset: 0; background: rgba(0,0,0,.6);
-    z-index: 3000; justify-content: center; align-items: center;
+    z-index: 4500; justify-content: center; align-items: center;
   }
   .modal-overlay.open { display: flex; }
   .modal-box {
@@ -1646,7 +1646,11 @@
     background: var(--surface);
     flex-wrap: wrap;
   }
-  .review-header h3 { font-size: .85rem; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .review-header h3 { font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: .4rem; }
+  .review-header .rv-meta { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: .3rem; }
+  .review-header .rv-meta .rv-sep { opacity: .5; }
+  .review-header .rv-meta .mono { color: var(--text); }
+  .review-header .btn-sm.busy { opacity: .6; pointer-events: none; }
   .review-header .rv-close { margin-left: var(--space-2); }
   .review-header .review-pick-status { font-size: .68rem; color: var(--muted); }
   .review-header .unsaved-dot {
@@ -1672,7 +1676,7 @@
     flex-wrap: wrap;
   }
   .review-controls label { color: var(--muted); font-size: .62rem; text-transform: uppercase; }
-  .review-controls .rv-group-label { margin-left: var(--space-2); }
+  .review-controls .rv-group-label { margin-left: var(--space-1); }
   .review-controls .seg-btn { font-size: .65rem; padding: .18rem .5rem; }
   .review-controls .rv-key-hint {
     margin-left: auto; color: var(--muted); font-size: .58rem; opacity: .75;
@@ -1691,10 +1695,29 @@
   .review-controls input[type="number"] { width: 4rem; }
   .review-controls .rv-zoom-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: right; }
   .review-body.mode-zoom canvas { cursor: zoom-in; }
+  .review-controls .rv-gain-readout { font-family: var(--font-mono); font-variant-numeric: tabular-nums; min-width: 2.6rem; text-align: center; }
+  .review-controls .rv-gain-readout.is-default { color: var(--muted); }
+  .rv-gain-readout:empty { display: none; }
+  .wv-tools { display: inline-flex; align-items: center; gap: .4rem; margin-left: .5rem; }
+  .wv-tools .rv-zoom-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: right; }
+  .wv-tools .rv-gain-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text); min-width: 2rem; }
+  .wv-summary { margin-left: auto; font-size: .65rem; color: var(--muted); }
+  .wv-summary .mono { color: var(--text); }
+  .wv-trace-body.loading { opacity: .55; transition: opacity .2s; }
+  .link-btn { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: var(--text-2xs); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+  .link-btn:hover { color: var(--accent); }
+  .waveform-trace-label { display: flex; align-items: center; gap: .5rem; }
+  .waveform-trace-label .wv-heli { margin-left: auto; opacity: 0; transition: opacity .15s; }
+  .waveform-trace:hover .wv-heli { opacity: 1; }
+  .wf-pickinfo { color: var(--muted); font-weight: 400; margin-left: .3rem; }
+  .waveform-trace.no-data, .review-trace.no-data { margin-bottom: .15rem; }
+  .waveform-trace.no-data .waveform-trace-label, .review-trace.no-data .review-trace-label { padding: .15rem .4rem; border: 1px dashed var(--border); border-radius: .25rem; color: var(--muted); font-weight: 400; margin: 0; }
+  .no-data-badge { font-size: .55rem; color: var(--red); opacity: .75; }
   /* Below ~1500 px the controls wrap; make the break fall between the signal
      controls and the picking controls instead of wherever it happens to. */
-  .rv-break { display: none; flex-basis: 100%; height: 0; }
-  @media (max-width: 1500px) { .rv-break { display: block; } .review-controls .rv-key-hint { display: none; } }
+  .rv-break { display: block; flex-basis: 100%; height: 0; }
+  @media (max-width: 1500px) { .review-controls .rv-key-hint { display: none; } }
+  .review-controls .rv-vsep { width: 1px; height: 1rem; background: var(--border); margin: 0 .15rem; }
 
   /* ============================================================
      Application dialogs: About, Shortcuts, Settings, Logs
@@ -1744,19 +1767,51 @@
     min-width: 0;
   }
   .review-map-panel {
-    flex: 0 0 45%;
-    max-width: 650px;
+    flex: 0 0 40%;
+    max-width: 620px;
     min-width: 350px;
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     background: var(--bg);
     position: relative;
-  }
-  #rv-map-container {
-    flex: 1;
     min-height: 0;
   }
+  .rv-map-wrap { flex: 1 1 55%; min-height: 180px; position: relative; display: flex; flex-direction: column; }
+  #rv-map-container { flex: 1; min-height: 0; }
+  .rv-ring-label { font-size: 9px; color: var(--muted); white-space: nowrap; position: relative; left: -14px; top: -6px; }
+  .rv-map-legend .leg-ring { display: inline-block; width: 9px; height: 9px; border: 1.5px solid #fbbf24; border-radius: 50%; }
+  /* pick table under the map */
+  .rv-picks { flex: 0 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--surface); }
+  .rv-picks-head { display: flex; align-items: baseline; justify-content: space-between; padding: .3rem .6rem .2rem; font-size: var(--text-xs); font-weight: 600; color: var(--text); }
+  .rv-picks-hint { font-size: var(--text-2xs); color: var(--muted); font-weight: 400; }
+  .rv-picks-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 .4rem .3rem; }
+  .rv-picks-table th.num, .rv-picks-table td.num { text-align: right; }
+  .rv-picks-table th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+  .rv-picks-table tbody tr { cursor: pointer; }
+  .rv-picks-table tbody tr:hover, .rv-picks-table tbody tr:focus-visible { background: var(--row-hover, rgba(127,127,127,.12)); outline: none; }
+  .rv-picks-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rv-picks-table .rv-pk-x { width: 1.2rem; text-align: center; }
+  .rv-picks-table .rv-pk-x .link-btn { text-decoration: none; font-size: .8rem; line-height: 1; }
+  .rv-picks-table .rv-pk-x .link-btn:hover { color: var(--red); }
+  .rv-picks-table .rv-nopick-row td { color: var(--muted); }
+  .rv-manual { font-size: .55rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .rv-pk { display: inline-block; font-family: var(--font-mono); font-size: .6rem; font-weight: 700; padding: 0 .3rem; border-radius: .2rem; line-height: 1.4; }
+  .rv-pk-p { color: #ef4444; background: rgba(239,68,68,.12); }
+  .rv-pk-s { color: #16a34a; background: rgba(34,197,94,.14); }
+  .rv-res { font-family: var(--font-mono); font-size: .58rem; margin-left: .15rem; }
+  .rv-nopick { color: var(--muted); font-weight: 400; font-style: italic; font-size: .58rem; }
+  .rv-picksum { display: inline-flex; gap: .35rem; align-items: center; font-weight: 400; }
+  .rv-dist { color: var(--muted); font-size: .58rem; font-weight: 400; }
+  .rv-sta { font-family: var(--font-mono); }
+  .review-trace-label .rv-heli, .review-trace-group .group-label .rv-heli { margin-left: auto; opacity: 0; transition: opacity .15s; }
+  .review-trace:hover .rv-heli, .review-trace-group:hover .group-label .rv-heli { opacity: 1; }
+  .review-trace-group .group-label { display: flex; align-items: center; gap: .4rem; }
+  .rv-flash canvas { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .2s; }
+  .rv-flash.review-trace-group { box-shadow: 0 0 0 2px var(--accent); }
+  .rv-results-stale { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--amber); margin-left: .5rem; }
+  .review-results[hidden] { display: none; }
+  .review-results-grid .rr-item .rr-sub { font-weight: 400; color: var(--muted); font-size: .62rem; margin-left: .2rem; }
   .rv-map-legend {
     position: absolute;
     bottom: 4px; right: 6px;
@@ -1818,8 +1873,8 @@
   .review-results {
     border-top: 1px solid var(--border);
     background: var(--surface);
-    padding: .5rem .75rem;
-    max-height: 200px;
+    padding: .4rem .75rem;
+    max-height: 120px;
     overflow-y: auto;
     font-size: .68rem;
   }
@@ -1832,9 +1887,9 @@
   }
   .review-results-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
     gap: .3rem .8rem;
-    margin-bottom: .4rem;
+    margin-bottom: .1rem;
   }
   .review-results-grid .rr-item .rr-value { font-weight: 700; font-size: .75rem; }
   .review-results-grid .rr-item .rr-label { font-size: .6rem; color: var(--muted); text-transform: uppercase; }

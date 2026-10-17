@@ -260,6 +260,17 @@
 </div>
 
 <!-- Retire station modal (station-admin.js) -->
+<div class="modal-overlay" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal-box sa-modal sa-modal-narrow">
+    <h3 id="confirm-title">Confirm</h3>
+    <p class="sa-intro" id="confirm-message"></p>
+    <div class="modal-actions">
+      <button class="btn-modal-cancel" id="confirm-cancel">Cancel</button>
+      <button class="btn-modal-start" id="confirm-ok">OK</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="station-retire-modal">
   <div class="modal-box sa-modal sa-modal-narrow">
     <h3>Retire <span class="mono" id="sa-ret-name"></span></h3>
@@ -562,8 +573,19 @@
       <button class="seg-btn" data-f="5,15">5&ndash;15</button>
     </div>
     <label style="font-size:.7rem;cursor:pointer"><input type="checkbox" id="wv-spectrogram"> Spectrogram</label>
-    <button class="btn-sm btn-primary" id="wv-load">Load Waveforms</button>
-    <span id="wv-summary" style="margin-left:auto;font-size:.65rem;color:var(--muted)"></span>
+    <div class="seg" role="group" aria-label="Step the window">
+      <button class="seg-btn" id="wv-prev" title="Previous window">&lsaquo;</button>
+      <button class="seg-btn" id="wv-next" title="Next window">&rsaquo;</button>
+      <button class="seg-btn" id="wv-latest" title="Most recent window">Latest</button>
+    </div>
+    <button class="btn-sm btn-primary" id="wv-load">Load</button>
+    <span class="wv-tools">
+      <span class="rv-zoom-readout" id="wv-zoom" title="Drag a span to zoom, Ctrl+wheel about the cursor, double-click or 0 to fit">full window</span>
+      <button class="btn-sm" id="wv-zoom-reset" disabled title="Fit the whole window (0)">Fit</button>
+      <button class="btn-sm" id="wv-scale">Per trace</button>
+      <span class="rv-gain-readout" id="wv-gain" title="Gain (↑ ↓)"></span>
+    </span>
+    <span id="wv-summary" class="wv-summary"></span>
   </div>
   <div class="wv-trace-body" id="wv-trace-body">
     <div class="empty-state">Pick a date and time (UTC), then click Load Waveforms.</div>
@@ -600,6 +622,7 @@
 <div class="waveform-overlay" id="waveform-overlay">
   <div class="waveform-header">
     <h3 id="wf-title">Waveforms</h3>
+    <button class="btn-sm" id="wf-review" title="Open this event in review mode">Review</button>
     <button class="detail-close" id="wf-close">&times;</button>
   </div>
   <div class="waveform-controls">
@@ -624,6 +647,12 @@
     </select>
     <button class="btn-sm btn-primary" id="wf-reload">Reload</button>
     <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="wf-spectrogram"> Spectrogram</label>
+    <span class="wv-tools">
+      <span class="rv-zoom-readout" id="wf-zoom" title="Drag a span to zoom, Ctrl+wheel about the cursor, double-click or 0 to fit">full window</span>
+      <button class="btn-sm" id="wf-zoom-reset" disabled title="Fit the whole window (0)">Fit</button>
+      <button class="btn-sm" id="wf-scale">Per trace</button>
+      <span class="rv-gain-readout" id="wf-gain" title="Gain (↑ ↓)"></span>
+    </span>
   </div>
   <div class="waveform-body" id="wf-body">
     <div class="empty-state">Select an event to view waveforms.</div>
@@ -634,11 +663,12 @@
 <div class="review-overlay" id="review-overlay">
   <div class="review-header">
     <h3 id="rv-title">Review Mode</h3>
+    <div class="rv-meta" id="rv-meta"></div>
     <span class="review-queue-count" id="rv-queue" title="Unreviewed events remaining"></span>
     <span class="review-pick-status" id="rv-pick-status">0P + 0S picks</span>
     <span class="unsaved-dot" id="rv-unsaved-dot" title="Unsaved changes"></span>
-    <button class="btn-sm btn-primary" id="rv-relocate">Relocate</button>
-    <button class="btn-sm" id="rv-save" disabled>Save</button>
+    <button class="btn-sm btn-primary" id="rv-relocate" title="Relocate with NonLinLoc from the current picks (R)">Relocate</button>
+    <button class="btn-sm" id="rv-save" disabled title="Relocate first to enable Save">Save</button>
     <select id="rv-event-type" class="rv-event-type-select">
       <option value="undetermined">Undetermined</option>
       <option value="earthquake">Earthquake</option>
@@ -647,11 +677,11 @@
     </select>
     <button class="btn-sm icon-btn btn-confirm" id="rv-confirm" title="Confirm (c)">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-      Confirm
+      <span class="btn-label">Confirm</span>
     </button>
     <button class="btn-sm icon-btn btn-reject" id="rv-reject" title="Reject (x)">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      Reject
+      <span class="btn-label">Reject</span>
     </button>
     <button class="btn-sm btn-icon rv-close" id="rv-close" title="Close (Esc)" aria-label="Close review">&times;</button>
   </div>
@@ -688,34 +718,57 @@
       <button class="seg-btn pick-mode-btn" data-mode="drag" title="Drag pick (G)">Drag</button>
       <button class="seg-btn pick-mode-btn" data-mode="zoom" title="Drag a span to zoom; click for 2x (Z). Ctrl+wheel zooms in any mode.">Zoom</button>
     </div>
+    <span class="rv-vsep" aria-hidden="true"></span>
     <span class="rv-zoom-readout" id="rv-zoom" title="Shared time window across all traces">full window</span>
     <button class="btn-sm" id="rv-zoom-reset" disabled title="Fit the whole window (0 or Esc)">Fit</button>
+    <span class="rv-vsep" aria-hidden="true"></span>
+    <label class="rv-group-label">Align</label>
+    <div class="seg" role="group" aria-label="Alignment" id="rv-align">
+      <button class="seg-btn active" data-align="ot" title="Traces share one absolute window; 0 = origin time (A toggles)">OT</button>
+      <button class="seg-btn" data-align="p" title="Each trace shifted so its P pick (or predicted P) sits at 0 (A toggles)">P</button>
+    </div>
+    <label class="rv-group-label">Scale</label>
+    <button class="btn-sm" id="rv-scale">Per trace</button>
+    <div class="seg" role="group" aria-label="Gain">
+      <button class="seg-btn" id="rv-gain-down" title="Gain down (↓)">&minus;</button>
+      <button class="seg-btn rv-gain-readout" id="rv-gain" title="Gain; click to reset">&times;1</button>
+      <button class="seg-btn" id="rv-gain-up" title="Gain up (↑)">+</button>
+    </div>
+    <span class="rv-vsep" aria-hidden="true"></span>
     <div class="seg" role="group" aria-label="History">
       <button class="seg-btn" id="rv-undo" disabled title="Undo (Ctrl+Z)">&#8630; Undo</button>
       <button class="seg-btn" id="rv-redo" disabled title="Redo (Ctrl+Y)">&#8631; Redo</button>
     </div>
-    <span class="rv-key-hint" title="Keyboard shortcuts (see Help)">P S D G Z R &middot; + &minus; 0 &larr; &rarr; &middot; ^Z ^Y &middot; c x n Esc</span>
+    <span class="rv-key-hint" title="Keyboard shortcuts (see Help)">P S D G Z &middot; A T &middot; + &minus; 0 &larr; &rarr; &uarr; &darr; &middot; ^Z ^Y &middot; R c x n Esc</span>
   </div>
   <div class="review-body-wrapper">
     <div class="review-body" id="rv-body">
       <div class="empty-state">Loading waveforms...</div>
     </div>
     <div class="review-map-panel" id="rv-map-panel">
-      <div id="rv-map-container"></div>
-      <div class="rv-map-legend">
-        <span><span class="leg-line" style="background:#64748b;border-style:dashed"></span> Dist</span>
-        <span>&#9650; Station</span>
-        <span>&#9733; Event</span>
+      <div class="rv-map-wrap">
+        <div id="rv-map-container"></div>
+        <div class="rv-map-legend">
+          <span><span class="leg-line" style="background:#64748b;border-style:dashed"></span> Dist</span>
+          <span>&#9650; Station</span>
+          <span>&#9733; Event</span>
+          <span><span class="leg-ring"></span> Catalog</span>
+        </div>
+      </div>
+      <div class="rv-picks" id="rv-picks">
+        <div class="rv-picks-head"><span id="rv-picks-title">Picks</span><span class="rv-picks-hint">click: show &middot; hover: highlight</span></div>
+        <div class="rv-picks-scroll">
+          <table class="residual-table rv-picks-table">
+            <thead><tr><th>Station</th><th>Ph</th><th class="num">t &minus; OT (s)</th><th class="num">Prob</th><th class="num" id="rv-picks-res-head">Resid (s)</th><th></th></tr></thead>
+            <tbody id="rv-picks-body"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
-  <div class="review-results" id="rv-results" style="display:none">
-    <h4>Relocation Results</h4>
+  <div class="review-results" id="rv-results" hidden>
+    <h4>Relocation <span class="rv-results-stale" id="rv-results-stale" hidden>picks changed since this relocation &mdash; relocate again (R)</span></h4>
     <div class="review-results-grid" id="rv-results-grid"></div>
-    <table class="residual-table" id="rv-residual-table">
-      <thead><tr><th>Station</th><th>Phase</th><th>Obs (s)</th><th>Pred (s)</th><th>Resid (s)</th></tr></thead>
-      <tbody id="rv-residual-tbody"></tbody>
-    </table>
   </div>
 </div>
 

@@ -34,7 +34,7 @@ function initHelicorderTab() {
   }).catch(function() {});
   // Latest complete day: a day is processed 26 h after it starts + 2 h buffer.
   var d = new Date(Date.now() - 26 * 3600000);
-  document.getElementById('heli-date').value = d.toISOString().slice(0, 10);
+  document.getElementById('heli-date').value = (typeof _heliPreselectDate !== 'undefined' && _heliPreselectDate) || d.toISOString().slice(0, 10);
 }
 
 function loadHelicorder() {
