@@ -351,6 +351,9 @@ function _rvLoadEventInfo() {
 }
 
 function loadReviewWaveforms() {
+  var flt = wfFilterRead(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax'));
+  if (flt.error) { showNotice(flt.error, 'warn'); return; }
+  prefSet('rv.filter', wfFilterState(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax')));
   var body = _rvEl('rv-body');
   body.innerHTML = '<div class="empty-state">Loading all station waveforms...</div>';
   reviewState.view = null;     // a new before/after window invalidates the zoom
@@ -360,9 +363,6 @@ function loadReviewWaveforms() {
   var before = _rvEl('rv-before').value || 10;
   var after = _rvEl('rv-after').value || 60;
   var showSpec = _rvEl('rv-spectrogram').checked;
-  var flt = wfFilterRead(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax'));
-  if (flt.error) { showNotice(flt.error, 'warn'); flt.query = ''; }
-  else prefSet('rv.filter', wfFilterState(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax')));
   var url = '/api/event/' + encodeURIComponent(reviewState.eventId) + '/waveforms/all?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&max_samples=100000&spectrogram=' + showSpec + flt.query;
 
   var id = reviewState.eventId;
@@ -1476,13 +1476,20 @@ _rvEl('rv-filter').addEventListener('change', function() {
   if (reviewState.eventId) loadReviewWaveforms();
   else prefSet('rv.filter', wfFilterState(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax')));
 });
+// Signal controls apply at once: selects on change, typed numbers on
+// change or Enter (debounced so spinner clicks coalesce into one load).
 ['rv-channel', 'rv-spectrogram'].forEach(function(id) {
   _rvEl(id).addEventListener('change', function() { if (reviewState.eventId) loadReviewWaveforms(); });
 });
+var _rvReloadTimer = null;
+function _rvReloadSoon() {
+  clearTimeout(_rvReloadTimer);
+  _rvReloadTimer = setTimeout(function() { if (reviewState.eventId) loadReviewWaveforms(); }, 350);
+}
 ['rv-before', 'rv-after', 'rv-fmin', 'rv-fmax'].forEach(function(id) {
-  _rvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); if (reviewState.eventId) loadReviewWaveforms(); } });
+  _rvEl(id).addEventListener('change', _rvReloadSoon);
+  _rvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); _rvReloadSoon(); } });
 });
-_rvEl('rv-reload').addEventListener('click', function() { if (reviewState.eventId) loadReviewWaveforms(); });
 _rvEl('rv-relocate').addEventListener('click', _rvRelocate);
 _rvEl('rv-save').addEventListener('click', _rvSave);
 _rvEl('rv-confirm').addEventListener('click', _rvConfirm);

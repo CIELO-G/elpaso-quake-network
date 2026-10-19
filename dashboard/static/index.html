@@ -13,7 +13,7 @@
 <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
 <!-- Favicon: the brand mark, inline so there is nothing extra to serve -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ea680c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='1 13 5 13 7 11 9 15 11 5 13 19 15 9 17 13 19 13 23 13'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/styles.css?v=1.2.1">
 </head>
 <body>
 
@@ -645,7 +645,6 @@
     </select>
     <label>Filter</label>
     <select id="wf-filter" class="wave-filter" aria-label="Band-pass filter"></select>
-    <button class="btn-sm btn-primary" id="wf-reload">Reload</button>
     <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="wf-spectrogram"> Spectrogram</label>
     <span class="wv-tools">
       <span class="rv-zoom-readout" id="wf-zoom" title="Drag a span to zoom, Ctrl+wheel about the cursor, double-click or 0 to fit">full window</span>
@@ -698,7 +697,7 @@
       <option value="3C">3-Component</option>
     </select>
     <label>Window</label>
-    <span class="rv-window" title="Seconds before and after the origin time">
+    <span class="rv-window" title="Seconds before and after the origin time; changes reload at once">
       <span class="rv-win-sign">&minus;</span><input type="number" id="rv-before" value="10" min="1" max="120" step="1" aria-label="Seconds before origin time" />
       <span class="rv-win-sign">+</span><input type="number" id="rv-after" value="60" min="5" max="600" step="5" aria-label="Seconds after origin time" />
       <span class="rv-win-sign">s</span>
@@ -712,10 +711,6 @@
       <span>Hz</span>
     </span>
     <label class="rv-check"><input type="checkbox" id="rv-spectrogram"> Spectrogram</label>
-    <button class="btn-sm icon-btn" id="rv-reload" title="Reload the traces with these settings (Enter in a field also reloads)">
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-      Reload
-    </button>
     <span class="rv-break" aria-hidden="true"></span>
     <label class="rv-group-label">Mode</label>
     <div class="seg" role="group" aria-label="Pick mode">
@@ -827,22 +822,24 @@
 <!-- Runtime map config (CARTO key from server env; never in the repo) -->
 <script src="/api/mapconfig.js"></script>
 <!-- App scripts: classic scripts sharing one global scope, in dependency order; boot.js last. -->
-<script src="/static/js/theme-chrome.js"></script>
-<script src="/static/js/map.js"></script>
-<script src="/static/js/util.js"></script>
-<script src="/static/js/monitor.js"></script>
-<script src="/static/js/pipeline-panels.js"></script>
-<script src="/static/js/filters-polling.js"></script>
-<script src="/static/js/tabs.js"></script>
-<script src="/static/js/helicorder.js"></script>
-<script src="/static/js/catalog.js"></script>
-<script src="/static/js/waveforms.js"></script>
-<script src="/static/js/review.js"></script>
-<script src="/static/js/waveviewer.js"></script>
-<script src="/static/js/pipeline-control.js"></script>
-<script src="/static/js/stations.js"></script>
-<script src="/static/js/station-admin.js"></script>
-<script src="/static/js/app-dialogs.js"></script>
-<script src="/static/js/boot.js"></script>
+<!-- ?v= matches APP_VERSION (app-dialogs.js): bump both on release so a
+     normal reload never pairs a fresh page with cached scripts. -->
+<script src="/static/js/theme-chrome.js?v=1.2.1"></script>
+<script src="/static/js/map.js?v=1.2.1"></script>
+<script src="/static/js/util.js?v=1.2.1"></script>
+<script src="/static/js/monitor.js?v=1.2.1"></script>
+<script src="/static/js/pipeline-panels.js?v=1.2.1"></script>
+<script src="/static/js/filters-polling.js?v=1.2.1"></script>
+<script src="/static/js/tabs.js?v=1.2.1"></script>
+<script src="/static/js/helicorder.js?v=1.2.1"></script>
+<script src="/static/js/catalog.js?v=1.2.1"></script>
+<script src="/static/js/waveforms.js?v=1.2.1"></script>
+<script src="/static/js/review.js?v=1.2.1"></script>
+<script src="/static/js/waveviewer.js?v=1.2.1"></script>
+<script src="/static/js/pipeline-control.js?v=1.2.1"></script>
+<script src="/static/js/stations.js?v=1.2.1"></script>
+<script src="/static/js/station-admin.js?v=1.2.1"></script>
+<script src="/static/js/app-dialogs.js?v=1.2.1"></script>
+<script src="/static/js/boot.js?v=1.2.1"></script>
 </body>
 </html>

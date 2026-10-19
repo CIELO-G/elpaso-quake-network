@@ -893,8 +893,11 @@ function showEventWaveforms(eventId) {
 document.getElementById('wf-close').addEventListener('click', function() {
   document.getElementById('waveform-overlay').classList.remove('visible');
 });
-document.getElementById('wf-reload').addEventListener('click', function() {
-  if (currentWaveformEventId) showEventWaveforms(currentWaveformEventId);
+// Popup controls apply at once.
+['wf-channel', 'wf-before', 'wf-after', 'wf-spectrogram'].forEach(function(id) {
+  document.getElementById(id).addEventListener('change', function() {
+    if (currentWaveformEventId) showEventWaveforms(currentWaveformEventId);
+  });
 });
 // Filter preset: remembered, reloads the open event.
 (function() {

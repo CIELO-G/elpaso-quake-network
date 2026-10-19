@@ -1682,7 +1682,6 @@
   .review-controls .rv-keys:hover { color: var(--text); }
   .review-controls .rv-hist { font-size: .85rem; line-height: 1; padding: .1rem .45rem; }
   .review-controls .rv-check { text-transform: none; font-size: .68rem; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; }
-  .review-controls #rv-reload svg { color: var(--muted); }
   /* \u2212before / +after window in one compact group */
   .rv-window { display: inline-flex; align-items: center; gap: .15rem; }
   .rv-window .rv-win-sign { font-family: var(--font-mono); font-size: .68rem; color: var(--muted); padding: 0 .1rem; }

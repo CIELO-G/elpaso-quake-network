@@ -15,6 +15,7 @@ var RELEASE_NOTES = [
     'Review map: Layers panel with the same basemaps and overlays as the Monitor map (faults, quarries, study area), plus distance rings and the other catalog events in range; choices remembered.',
     'Waveform filtering: one preset list everywhere (HP 1 Hz, 0.5\u20135 regional, 1\u201310 local, 2\u201320 small local, 5\u201330 onsets, custom corners); the last choice is remembered. Event popup gains the filter.',
     'Review controls tidied: window as \u2212before / +after, one Filter select, Scale as a two-way switch, icon undo / redo, shortcuts behind a ? button; decision buttons grouped in the header.',
+    'No more Reload buttons: review and popup controls apply the moment they change. Scripts are versioned so a reload never mixes a new page with cached code.',
   ]},
   { version: '1.2.0', date: '2026-10-16', items: [
     'Review mode: align traces on origin time or on each station\u2019s P; per-trace or common amplitude scale with gain; cursor readout shows offset, UTC clock and amplitude.',

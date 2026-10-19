@@ -183,6 +183,9 @@ function loadWaveviewerTraces() {
   ['wv-date', 'wv-hh', 'wv-mm', 'wv-ss', 'wv-fmin', 'wv-fmax'].forEach(function(id) {
     _wvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); loadWaveviewerTraces(); } });
   });
+  ['wv-fmin', 'wv-fmax'].forEach(function(id) {
+    _wvEl(id).addEventListener('change', function() { if (_wvEl('wv-trace-body').querySelector('canvas')) loadWaveviewerTraces(); else _wvSavePrefs(); });
+  });
   // Changing the window, channel or spectrogram reloads when something is shown.
   ['wv-window', 'wv-channel', 'wv-spectrogram'].forEach(function(id) {
     _wvEl(id).addEventListener('change', function() { if (_wvEl('wv-trace-body').querySelector('canvas')) loadWaveviewerTraces(); else _wvSavePrefs(); });
