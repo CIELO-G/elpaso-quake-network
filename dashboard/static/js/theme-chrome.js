@@ -61,11 +61,8 @@ function switchAppTheme(theme) {
       prefSet('map.style', mapStyle);
     }
   }
-  // Switch review map tiles if it exists
-  if (typeof reviewMap !== 'undefined' && reviewMap && typeof _reviewTileLayer !== 'undefined') {
-    reviewMap.removeLayer(_reviewTileLayer);
-    _reviewTileLayer = makeBasemapLayer(theme).addTo(reviewMap);
-  }
+  // Review map basemap follows the theme unless it is satellite / roads
+  if (typeof rvOnThemeChange === 'function') rvOnThemeChange(theme);
   // Redraw any visible waveform canvases so they pick up the new theme colors
   if (typeof reviewState !== 'undefined' && reviewState.traces && reviewState.traces.length > 0) {
     document.querySelectorAll('.review-trace canvas:not(.spectrogram-canvas)').forEach(function(canvas) {

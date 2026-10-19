@@ -49,6 +49,7 @@ const map = L.map('map', {
 // GL layers cannot be shared across maps or reliably re-added after
 // removal, so every use site builds a fresh layer via this factory.
 function makeBasemapLayer(theme) {
+  if (theme === 'satellite' || theme === 'osm') return makeRasterBasemap(theme);
   var style = theme === 'light' ? 'light' : 'dark';
   var key = window.CARTO_BASEMAPS_KEY || '';
   if (key) {
@@ -67,18 +68,22 @@ function makeBasemapLayer(theme) {
   });
 }
 
-// satellite/osm are shared raster layers (safe to re-add); dark/light GL
-// layers are built fresh on each activation via makeBasemapLayer().
-var mapTileLayers = {
-  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    attribution: '&copy; <a href="https://www.esri.com/">Esri</a> &mdash; Sources: Esri, Maxar, Earthstar',
-    maxZoom: 19
-  }),
-  osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+// Raster basemaps. A Leaflet layer instance belongs to one map at a time,
+// so the review map builds its own through makeBasemapLayer(); the main
+// map keeps one instance of each here (safe to re-add to the same map).
+function makeRasterBasemap(which) {
+  if (which === 'satellite') {
+    return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: '&copy; <a href="https://www.esri.com/">Esri</a> &mdash; Sources: Esri, Maxar, Earthstar',
+      maxZoom: 19
+    });
+  }
+  return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19
-  }),
-};
+  });
+}
+var mapTileLayers = { satellite: makeRasterBasemap('satellite'), osm: makeRasterBasemap('osm') };
 var currentMapStyle = _currentAppTheme === 'light' ? 'light' : 'dark';
 var currentTileLayer = makeBasemapLayer(currentMapStyle);
 currentTileLayer.addTo(map);
@@ -120,12 +125,21 @@ document.querySelectorAll('.map-style-btn').forEach(function(btn) {
 // Study area — togglable, hidden by default. Bounds come from /api/study_area
 // (lib/constants.py), the same definition GaMMA and the NLLoc grid use, so
 // the rectangle is a 1:1 visual of where events can be associated and located.
-var studyAreaRect = L.rectangle(
-  [[MAP_INIT_VIEW[0] - 1.0, MAP_INIT_VIEW[1] - 1.0], [MAP_INIT_VIEW[0] + 1.0, MAP_INIT_VIEW[1] + 1.0]],
-  { color: '#ef4444', weight: 1.5, dashArray: '6 4', fill: false, interactive: false }
-);
+var _studyAreaBounds = [[MAP_INIT_VIEW[0] - 1.0, MAP_INIT_VIEW[1] - 1.0], [MAP_INIT_VIEW[0] + 1.0, MAP_INIT_VIEW[1] + 1.0]];
+var _studyAreaRects = [];
+// One rectangle per map (the review map draws its own copy).
+function makeStudyAreaRect(pane) {
+  var opts = { color: '#ef4444', weight: 1.5, dashArray: '6 4', fill: false, interactive: false };
+  if (pane) opts.pane = pane;
+  var rect = L.rectangle(_studyAreaBounds, opts);
+  _studyAreaRects.push(rect);
+  return rect;
+}
+var studyAreaRect = makeStudyAreaRect();
 fetch('/api/study_area').then(function(r) { return r.ok ? r.json() : null; }).then(function(a) {
-  if (a) studyAreaRect.setBounds([[a.lat_min, a.lon_min], [a.lat_max, a.lon_max]]);
+  if (!a) return;
+  _studyAreaBounds = [[a.lat_min, a.lon_min], [a.lat_max, a.lon_max]];
+  _studyAreaRects.forEach(function(rect) { rect.setBounds(_studyAreaBounds); });
 }).catch(function() {});
 var studyAreaVisible = false;
 document.getElementById('toggle-study-area').addEventListener('click', function() {
@@ -141,6 +155,37 @@ document.getElementById('toggle-study-area').addEventListener('click', function(
 });
 
 // ── Fault layer (USGS Quaternary Faults, served locally) ────────
+// The GeoJSON is fetched once and shared; each map fills its own layer
+// group from it (fillFaultLayer), since a layer can only be on one map.
+var _faultFeaturesPromise = null;
+function fetchFaultFeatures() {
+  if (!_faultFeaturesPromise) {
+    _faultFeaturesPromise = fetch('/api/faults').then(function(r) { return r.json(); })
+      .then(function(data) { return data.features || []; })
+      .catch(function(err) { _faultFeaturesPromise = null; throw err; });
+  }
+  return _faultFeaturesPromise;
+}
+function fillFaultLayer(group, features, pane) {
+  features.forEach(function(feature) {
+    if (!feature.geometry || !feature.geometry.coordinates) return;
+    var coords = feature.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+    var p = feature.properties;
+    var html = '<b>' + esc(p.fault_name || 'Unnamed') + '</b>';
+    if (p.slip_sense) html += '<br>Slip: ' + esc(p.slip_sense);
+    if (p.slip_rate) html += '<br>Rate: ' + esc(p.slip_rate);
+    if (p.age) html += '<br>Age: ' + esc(p.age);
+    // Glow layer (wider, semi-transparent)
+    L.polyline(coords, {
+      pane: pane, color: '#ff6600', weight: 5, opacity: 0.25, interactive: false
+    }).addTo(group);
+    // Core line
+    L.polyline(coords, {
+      pane: pane, color: '#ff4422', weight: 1.5, opacity: 0.9
+    }).bindPopup(html).addTo(group);
+  });
+}
+
 map.createPane('faults').style.zIndex = 350;
 var faultLayer = L.layerGroup({ pane: 'faults' });
 var faultsVisible = false;
@@ -150,24 +195,8 @@ document.getElementById('toggle-faults').addEventListener('click', function() {
   var btn = this;
   if (!faultsLoaded) {
     btn.classList.add('loading');
-    fetch('/api/faults').then(function(r) { return r.json(); }).then(function(data) {
-      data.features.forEach(function(feature) {
-        if (!feature.geometry || !feature.geometry.coordinates) return;
-        var coords = feature.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
-        var p = feature.properties;
-        var html = '<b>' + esc(p.fault_name || 'Unnamed') + '</b>';
-        if (p.slip_sense) html += '<br>Slip: ' + esc(p.slip_sense);
-        if (p.slip_rate) html += '<br>Rate: ' + esc(p.slip_rate);
-        if (p.age) html += '<br>Age: ' + esc(p.age);
-        // Glow layer (wider, semi-transparent)
-        L.polyline(coords, {
-          pane: 'faults', color: '#ff6600', weight: 5, opacity: 0.25, interactive: false
-        }).addTo(faultLayer);
-        // Core line
-        L.polyline(coords, {
-          pane: 'faults', color: '#ff4422', weight: 1.5, opacity: 0.9
-        }).bindPopup(html).addTo(faultLayer);
-      });
+    fetchFaultFeatures().then(function(features) {
+      fillFaultLayer(faultLayer, features, 'faults');
       faultLayer.addTo(map);
       faultsLoaded = true;
       faultsVisible = true;
@@ -244,32 +273,45 @@ function _quarryIcon(commodity, source) {
   });
 }
 
+var _quarryFeaturesPromise = null;
+function fetchQuarryFeatures() {
+  if (!_quarryFeaturesPromise) {
+    _quarryFeaturesPromise = fetch('/api/quarries').then(function(r) { return r.json(); })
+      .then(function(data) { return data.features || []; })
+      .catch(function(err) { _quarryFeaturesPromise = null; throw err; });
+  }
+  return _quarryFeaturesPromise;
+}
+function fillQuarryLayer(group, features, pane) {
+  features.forEach(function(feature) {
+    if (!feature.geometry || !feature.geometry.coordinates) return;
+    var c = feature.geometry.coordinates;  // [lon, lat]
+    var p = feature.properties || {};
+    var srcBadge = p.source === 'MSHA'
+      ? '<span style="background:var(--blue);color:#fff;padding:1px 5px;border-radius:3px;font-size:.55rem">MSHA · ' + esc(p.status || '') + '</span>'
+      : '<span style="background:var(--border);color:var(--muted);padding:1px 5px;border-radius:3px;font-size:.55rem">OSM</span>';
+    var html =
+      '<b>' + esc(p.name || 'Unnamed quarry') + '</b> &nbsp;' + srcBadge +
+      (p.operator ? '<br>Operator: ' + esc(p.operator) : '') +
+      (p.type ? '<br>Type: ' + esc(p.type) : '') +
+      '<br>Commodity: ' + esc(p.commodity || '—') +
+      (p.county || p.state
+        ? '<br>' + esc([p.county, p.state].filter(Boolean).join(', '))
+        : '') +
+      '<br><span style="color:var(--muted);font-size:.6rem">ID: ' + esc(p.mine_id || '') + '</span>';
+    L.marker([c[1], c[0]], {
+      pane: pane,
+      icon: _quarryIcon(p.commodity, p.source),
+    }).bindPopup(html).addTo(group);
+  });
+}
+
 document.getElementById('toggle-quarries').addEventListener('click', function() {
   var btn = this;
   if (!quarriesLoaded) {
     btn.classList.add('loading');
-    fetch('/api/quarries').then(function(r) { return r.json(); }).then(function(data) {
-      (data.features || []).forEach(function(feature) {
-        if (!feature.geometry || !feature.geometry.coordinates) return;
-        var c = feature.geometry.coordinates;  // [lon, lat]
-        var p = feature.properties || {};
-        var srcBadge = p.source === 'MSHA'
-          ? '<span style="background:var(--blue);color:#fff;padding:1px 5px;border-radius:3px;font-size:.55rem">MSHA · ' + esc(p.status || '') + '</span>'
-          : '<span style="background:var(--border);color:var(--muted);padding:1px 5px;border-radius:3px;font-size:.55rem">OSM</span>';
-        var html =
-          '<b>' + esc(p.name || 'Unnamed quarry') + '</b> &nbsp;' + srcBadge +
-          (p.operator ? '<br>Operator: ' + esc(p.operator) : '') +
-          (p.type ? '<br>Type: ' + esc(p.type) : '') +
-          '<br>Commodity: ' + esc(p.commodity || '—') +
-          (p.county || p.state
-            ? '<br>' + esc([p.county, p.state].filter(Boolean).join(', '))
-            : '') +
-          '<br><span style="color:var(--muted);font-size:.6rem">ID: ' + esc(p.mine_id || '') + '</span>';
-        L.marker([c[1], c[0]], {
-          pane: 'quarries',
-          icon: _quarryIcon(p.commodity, p.source),
-        }).bindPopup(html).addTo(quarryLayer);
-      });
+    fetchQuarryFeatures().then(function(features) {
+      fillQuarryLayer(quarryLayer, features, 'quarries');
       quarryLayer.addTo(map);
       quarriesLoaded = true;
       quarriesVisible = true;

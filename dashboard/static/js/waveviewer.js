@@ -40,7 +40,7 @@ function _wvSavePrefs() {
   prefSet('wv.last', {
     date: _wvEl('wv-date').value, hh: _wvEl('wv-hh').value, mm: _wvEl('wv-mm').value, ss: _wvEl('wv-ss').value,
     window: _wvEl('wv-window').value, channel: _wvEl('wv-channel').value,
-    fmin: _wvEl('wv-fmin').value, fmax: _wvEl('wv-fmax').value, spec: _wvEl('wv-spectrogram').checked,
+    filter: wfFilterState(_wvEl('wv-filter'), _wvEl('wv-fmin'), _wvEl('wv-fmax')), spec: _wvEl('wv-spectrogram').checked,
   });
 }
 
@@ -50,12 +50,14 @@ function _wvRestorePrefs() {
     _wvEl('wv-date').value = p.date; _wvEl('wv-hh').value = p.hh; _wvEl('wv-mm').value = p.mm; _wvEl('wv-ss').value = p.ss || '0';
     if (p.window) _wvEl('wv-window').value = p.window;
     if (p.channel) _wvEl('wv-channel').value = p.channel;
-    _wvEl('wv-fmin').value = p.fmin || ''; _wvEl('wv-fmax').value = p.fmax || '';
+    // Older prefs stored bare corners; carry them over as a custom filter.
+    var flt = p.filter || ((p.fmin || p.fmax) ? { id: 'custom', fmin: p.fmin, fmax: p.fmax } : null);
+    wfFilterRestore(_wvEl('wv-filter'), _wvEl('wv-fmin'), _wvEl('wv-fmax'), _wvEl('wv-filter-custom'), flt);
     _wvEl('wv-spectrogram').checked = !!p.spec;
   } else {
     _wvLatest(false);
   }
-  _wvSyncPresetButtons();
+  wfFilterSyncCustom(_wvEl('wv-filter'), _wvEl('wv-filter-custom'));
 }
 
 // Point the window at the most recent data: now minus one window, on a
@@ -71,12 +73,6 @@ function _wvStep(dir) {
   var d = _wvReadStart(); if (!d) return;
   _wvWriteStart(new Date(d.getTime() + dir * _wvWindowSec() * 1000));
   loadWaveviewerTraces();
-}
-
-function _wvSyncPresetButtons() {
-  var f = (_wvEl('wv-fmin').value || '') + ',' + (_wvEl('wv-fmax').value || '');
-  if (f === ',') f = '';
-  document.querySelectorAll('#wv-filter-presets .seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-f') === f); });
 }
 
 function _wvEnsureView() {
@@ -101,11 +97,11 @@ function loadWaveviewerTraces() {
   var windowSec = _wvWindowSec();
   var endD = new Date(startD.getTime() + windowSec * 1000);
   var startISO = startD.toISOString(), endISO = endD.toISOString();
+  var flt = wfFilterRead(_wvEl('wv-filter'), _wvEl('wv-fmin'), _wvEl('wv-fmax'));
+  if (flt.error) { showNotice(flt.error, 'warn'); return; }
   _wvSavePrefs();
 
   var channel = _wvEl('wv-channel').value;
-  var fmin = _wvEl('wv-fmin').value;
-  var fmax = _wvEl('wv-fmax').value;
   var showSpec = _wvEl('wv-spectrogram').checked;
 
   var body = _wvEl('wv-trace-body');
@@ -125,9 +121,7 @@ function loadWaveviewerTraces() {
   var url = '/api/waveforms/all?start=' + encodeURIComponent(startISO) +
     '&end=' + encodeURIComponent(endISO) +
     '&channel=' + encodeURIComponent(channel) +
-    '&max_samples=' + maxSamples + '&spectrogram=' + showSpec;
-  if (fmin) url += '&freqmin=' + fmin;
-  if (fmax) url += '&freqmax=' + fmax;
+    '&max_samples=' + maxSamples + '&spectrogram=' + showSpec + flt.query;
 
   var seq = ++_wvReqSeq;
   fetchJSON(url).then(function(data) {
@@ -180,6 +174,7 @@ function loadWaveviewerTraces() {
 }
 
 (function initWaveviewer() {
+  wfFilterFill(_wvEl('wv-filter'));
   _wvRestorePrefs();
   _wvEl('wv-load').addEventListener('click', loadWaveviewerTraces);
   _wvEl('wv-prev').addEventListener('click', function() { _wvStep(-1); });
@@ -188,17 +183,15 @@ function loadWaveviewerTraces() {
   ['wv-date', 'wv-hh', 'wv-mm', 'wv-ss', 'wv-fmin', 'wv-fmax'].forEach(function(id) {
     _wvEl(id).addEventListener('keydown', function(e) { if (e.key === 'Enter') { e.preventDefault(); loadWaveviewerTraces(); } });
   });
-  ['wv-fmin', 'wv-fmax'].forEach(function(id) { _wvEl(id).addEventListener('input', _wvSyncPresetButtons); });
   // Changing the window, channel or spectrogram reloads when something is shown.
   ['wv-window', 'wv-channel', 'wv-spectrogram'].forEach(function(id) {
     _wvEl(id).addEventListener('change', function() { if (_wvEl('wv-trace-body').querySelector('canvas')) loadWaveviewerTraces(); else _wvSavePrefs(); });
   });
-  _wvEl('wv-filter-presets').addEventListener('click', function(ev) {
-    var b = ev.target.closest('[data-f]'); if (!b) return;
-    var f = b.getAttribute('data-f').split(',');
-    _wvEl('wv-fmin').value = f[0] || '';
-    _wvEl('wv-fmax').value = f[1] || '';
-    _wvSyncPresetButtons();
+  // Filter preset: reloads at once; Custom just reveals the corner inputs
+  // (Enter or Load applies them).
+  _wvEl('wv-filter').addEventListener('change', function() {
+    wfFilterSyncCustom(_wvEl('wv-filter'), _wvEl('wv-filter-custom'));
+    if (_wvEl('wv-filter').value === 'custom') { _wvEl('wv-fmin').focus(); _wvSavePrefs(); return; }
     if (_wvEl('wv-trace-body').querySelector('canvas')) loadWaveviewerTraces(); else _wvSavePrefs();
   });
   _wvEl('wv-trace-body').addEventListener('click', function(ev) {

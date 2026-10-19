@@ -227,11 +227,7 @@ function _rvUpdateZoomReadout() {
 
 function _rvSyncViewControls() {
   document.querySelectorAll('#rv-align .seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-align') === reviewState.align); });
-  var sb = _rvEl('rv-scale');
-  if (sb) {
-    sb.textContent = reviewState.scale === 'auto' ? 'Per trace' : 'Common';
-    sb.title = reviewState.scale === 'auto' ? 'Each trace scaled to its own visible peak. Click for one common scale (T).' : 'One amplitude scale for all traces. Click for per-trace scaling (T).';
-  }
+  document.querySelectorAll('#rv-scale .seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-scale') === reviewState.scale); });
   var g = _rvEl('rv-gain');
   if (g) {
     var gv = reviewState.gain;
@@ -363,12 +359,11 @@ function loadReviewWaveforms() {
   var channel = _rvEl('rv-channel').value;
   var before = _rvEl('rv-before').value || 10;
   var after = _rvEl('rv-after').value || 60;
-  var fmin = _rvEl('rv-fmin').value;
-  var fmax = _rvEl('rv-fmax').value;
   var showSpec = _rvEl('rv-spectrogram').checked;
-  var url = '/api/event/' + encodeURIComponent(reviewState.eventId) + '/waveforms/all?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&max_samples=100000&spectrogram=' + showSpec;
-  if (fmin) url += '&freqmin=' + fmin;
-  if (fmax) url += '&freqmax=' + fmax;
+  var flt = wfFilterRead(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax'));
+  if (flt.error) { showNotice(flt.error, 'warn'); flt.query = ''; }
+  else prefSet('rv.filter', wfFilterState(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax')));
+  var url = '/api/event/' + encodeURIComponent(reviewState.eventId) + '/waveforms/all?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&max_samples=100000&spectrogram=' + showSpec + flt.query;
 
   var id = reviewState.eventId;
   fetchJSON(url).then(function(data) {
@@ -1092,7 +1087,7 @@ function updateMainMapEvent() {
 }
 
 // Concentric distance rings out to the farthest station in the window.
-function _rvAddDistanceRings(layerGroup, lat, lon) {
+function _rvAddDistanceRings(layerGroup, lat, lon, pane) {
   var maxDist = 0, seen = {};
   reviewState.traces.forEach(function(tr) {
     if (tr.latitude == null || tr.longitude == null) return;
@@ -1108,13 +1103,11 @@ function _rvAddDistanceRings(layerGroup, lat, lon) {
   var numRings = Math.ceil(maxDist / ringStep);
   for (var ri = 1; ri <= numRings; ri++) {
     var ringKm = ri * ringStep;
-    layerGroup.addLayer(L.circle([lat, lon], {
-      radius: ringKm * 1000, color: '#64748b', weight: 0.8, opacity: 0.5, fill: false, dashArray: '4 4', interactive: false,
-    }));
-    layerGroup.addLayer(L.marker([lat + (ringKm / 111.12), lon], {
-      icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<span class="rv-ring-label">' + ringKm + ' km</span>' }),
-      interactive: false,
-    }));
+    var circleOpts = { radius: ringKm * 1000, color: '#64748b', weight: 0.8, opacity: 0.5, fill: false, dashArray: '4 4', interactive: false };
+    var labelOpts = { icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<span class="rv-ring-label">' + ringKm + ' km</span>' }), interactive: false };
+    if (pane) { circleOpts.pane = pane; labelOpts.pane = pane; }
+    layerGroup.addLayer(L.circle([lat, lon], circleOpts));
+    layerGroup.addLayer(L.marker([lat + (ringKm / 111.12), lon], labelOpts));
   }
 }
 
@@ -1123,12 +1116,123 @@ var reviewMap = null;
 var reviewMapLayers = L.layerGroup();
 var _reviewTileLayer = null;
 
+// Basemap + overlays, same vocabulary as the Monitor map's Layers panel.
+// Faults, quarries and the study area reuse map.js's cached data; the
+// review-only overlays are distance rings from the current location and
+// the other catalog events in the Monitor range, so a reviewer can tell
+// whether an event sits in a known cluster or on a quarry without leaving
+// the overlay. Choices persist (rv.map.style / rv.map.layers).
+var RV_MAP_PANES = { rings: 330, study: 340, faults: 350, quarries: 360, events: 380 };
+var _rvMap = {
+  style: prefGet('rv.map.style', null),          // null = follow the app theme
+  layers: prefGet('rv.map.layers', { rings: true }),
+  groups: {},
+};
+
 function initReviewMap() {
   if (reviewMap) return;
   reviewMap = L.map('rv-map-container', { zoomControl: true }).setView([31.85, -106.40], 10);
-  _reviewTileLayer = makeBasemapLayer(_currentAppTheme).addTo(reviewMap);
+  Object.keys(RV_MAP_PANES).forEach(function(k) { reviewMap.createPane('rv-' + k).style.zIndex = RV_MAP_PANES[k]; });
+  _rvSetMapStyle(_rvMap.style, false);
   reviewMapLayers.addTo(reviewMap);
+  Object.keys(RV_MAP_PANES).forEach(function(k) { if (_rvMap.layers[k]) _rvSetLayer(k, true, false); });
 }
+
+function _rvSetMapStyle(style, persist) {
+  if (!reviewMap) return;
+  if (['dark', 'light', 'satellite', 'osm'].indexOf(style) < 0) style = _currentAppTheme === 'light' ? 'light' : 'dark';
+  if (_reviewTileLayer) reviewMap.removeLayer(_reviewTileLayer);
+  _reviewTileLayer = makeBasemapLayer(style).addTo(reviewMap);
+  _rvMap.style = style;
+  document.querySelectorAll('#rv-basemaps [data-style]').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-style') === style); });
+  if (persist) prefSet('rv.map.style', style);
+}
+
+// Theme switch: a theme-coloured basemap follows the theme (what you see is
+// what's saved, as on the Monitor map); satellite / roads stay put.
+function rvOnThemeChange(theme) {
+  if (!reviewMap || _rvMap.style === 'satellite' || _rvMap.style === 'osm') return;
+  _rvSetMapStyle(theme === 'light' ? 'light' : 'dark', prefGet('rv.map.style', null) != null);
+}
+
+function _rvLayerRow(key) { return document.querySelector('#rv-layer-rows [data-layer="' + key + '"]'); }
+
+function _rvLayerGroup(key) {
+  var g = _rvMap.groups[key];
+  if (g) return g;
+  g = L.layerGroup();
+  _rvMap.groups[key] = g;
+  if (key === 'study') g.addLayer(makeStudyAreaRect('rv-study'));
+  else if (key === 'faults') _rvLazyFill(key, g, fetchFaultFeatures, fillFaultLayer);
+  else if (key === 'quarries') _rvLazyFill(key, g, fetchQuarryFeatures, fillQuarryLayer);
+  // rings and events are (re)filled by updateReviewMap for each event
+  return g;
+}
+
+function _rvLazyFill(key, group, fetcher, filler) {
+  var row = _rvLayerRow(key);
+  if (row) row.classList.add('loading');
+  fetcher().then(function(features) { filler(group, features, 'rv-' + key); })
+    .catch(function() { showNotice('Could not load the ' + key + ' layer.', 'bad'); })
+    .finally(function() { if (row) row.classList.remove('loading'); });
+}
+
+function _rvSetLayer(key, on, persist) {
+  if (!reviewMap || !RV_MAP_PANES[key]) return;
+  var g = _rvLayerGroup(key);
+  if (on) { if (!reviewMap.hasLayer(g)) g.addTo(reviewMap); }
+  else if (reviewMap.hasLayer(g)) reviewMap.removeLayer(g);
+  _rvMap.layers[key] = !!on;
+  var row = _rvLayerRow(key); if (row) row.classList.toggle('active', !!on);
+  var leg = _rvEl('rv-leg-' + key); if (leg) leg.hidden = !on;
+  if (on) _rvFillDynamicLayer(key);
+  if (persist) prefSet('rv.map.layers', _rvMap.layers);
+}
+
+// Rings and nearby events depend on the event being reviewed.
+function _rvFillDynamicLayer(key) {
+  if (key !== 'rings' && key !== 'events') return;
+  var g = _rvMap.groups[key];
+  if (!g || !_rvMap.layers[key]) return;
+  g.clearLayers();
+  if (key === 'rings') {
+    var loc = _rvBestLoc();
+    if (loc) _rvAddDistanceRings(g, loc.lat, loc.lon, 'rv-rings');
+  } else {
+    var n = _rvFillNearbyEvents(g);
+    var sub = document.querySelector('#rv-layer-rows [data-layer="events"] .lp-sub');
+    if (sub) sub.textContent = n + ' other catalog event' + (n === 1 ? '' : 's') + ' in the Monitor range';
+  }
+}
+
+function _rvFillNearbyEvents(g) {
+  var n = 0;
+  var evs = (typeof allEvents !== 'undefined' && allEvents) ? allEvents : [];
+  evs.forEach(function(e) {
+    if (e.event_id === reviewState.eventId || e.latitude == null || e.longitude == null) return;
+    if (typeof shouldRenderEventOnMap === 'function' && !shouldRenderEventOnMap(e)) return;
+    var st = eventMapStyle(e), m = e.magnitude || 0;
+    g.addLayer(L.circleMarker([e.latitude, e.longitude], {
+      pane: 'rv-events', radius: Math.max(2.5, 1.5 + m * 1.2), color: st.stroke, weight: 1, fillColor: st.fill, fillOpacity: 0.75,
+    }).bindTooltip('<b>' + esc(e.event_id) + '</b><br>' + esc(String(e.time || '').slice(0, 19).replace('T', ' ')) + ' UTC<br>M ' +
+      (e.magnitude != null ? Number(e.magnitude).toFixed(1) : '?') +
+      (e.event_type ? ' \u00b7 ' + esc(String(e.event_type).replace('_', ' ')) : '') +
+      ' \u00b7 ' + esc(e.review_status || 'unreviewed'), { className: '' }));
+    n++;
+  });
+  return n;
+}
+
+(function wireReviewMapLayers() {
+  var bm = _rvEl('rv-basemaps');
+  if (bm) bm.addEventListener('click', function(ev) {
+    var b = ev.target.closest('[data-style]'); if (b) _rvSetMapStyle(b.getAttribute('data-style'), true);
+  });
+  var rows = _rvEl('rv-layer-rows');
+  if (rows) rows.addEventListener('click', function(ev) {
+    var b = ev.target.closest('[data-layer]'); if (b) _rvSetLayer(b.getAttribute('data-layer'), !b.classList.contains('active'), true);
+  });
+})();
 
 // Horizontal error ellipse (semi-axes in km, azimuth of the major axis
 // clockwise from north) as a lat/lon polygon.
@@ -1189,8 +1293,9 @@ function updateReviewMap() {
       html: '<svg width="18" height="18" viewBox="0 0 18 18"><polygon points="9,1 11.5,6.5 17,7.2 13,11 14,16.5 9,13.8 4,16.5 5,11 1,7.2 6.5,6.5" fill="#fbbf24" stroke="#fff" stroke-width="0.8"/></svg>',
     });
     reviewMapLayers.addLayer(L.marker(evLatLng, { icon: evIcon }).bindTooltip(reviewState.relocated ? 'Relocated' : 'Catalog location', { direction: 'top' }));
-    _rvAddDistanceRings(reviewMapLayers, loc.lat, loc.lon);
   }
+  _rvFillDynamicLayer('rings');
+  _rvFillDynamicLayer('events');
 
   if (bounds.length > 1) reviewMap.fitBounds(bounds, { padding: [20, 20] });
   else if (bounds.length === 1) reviewMap.setView(bounds[0], 10);
@@ -1277,6 +1382,7 @@ function closeReviewMode() {
   _rvEl('rv-unsaved-dot').classList.remove('active');
   _rvEl('review-overlay').classList.remove('visible');
   if (reviewMapLayers) reviewMapLayers.clearLayers();
+  ['rings', 'events'].forEach(function(k) { if (_rvMap.groups[k]) _rvMap.groups[k].clearLayers(); });
   if (mainMapArcsLayer) mainMapArcsLayer.clearLayers();
 }
 
@@ -1353,17 +1459,22 @@ _rvEl('rv-zoom-reset').addEventListener('click', rvResetView);
 _rvEl('rv-align').addEventListener('click', function(ev) {
   var b = ev.target.closest('[data-align]'); if (b) rvSetAlign(b.getAttribute('data-align'));
 });
-_rvEl('rv-scale').addEventListener('click', function() { rvSetScale(reviewState.scale === 'auto' ? 'common' : 'auto'); });
+_rvEl('rv-scale').addEventListener('click', function(ev) {
+  var b = ev.target.closest('[data-scale]'); if (b) rvSetScale(b.getAttribute('data-scale'));
+});
+_rvEl('rv-keys').addEventListener('click', function() { openShortcutsDialog(); });
 _rvEl('rv-gain').addEventListener('click', function() { rvSetGain(1); });
 _rvEl('rv-gain-up').addEventListener('click', function() { rvSetGain(reviewState.gain * 1.5); });
 _rvEl('rv-gain-down').addEventListener('click', function() { rvSetGain(reviewState.gain / 1.5); });
-_rvEl('rv-filter-presets').addEventListener('click', function(ev) {
-  var b = ev.target.closest('[data-f]'); if (!b) return;
-  var f = b.getAttribute('data-f').split(',');
-  _rvEl('rv-fmin').value = f[0] || '';
-  _rvEl('rv-fmax').value = f[1] || '';
-  document.querySelectorAll('#rv-filter-presets .seg-btn').forEach(function(x) { x.classList.toggle('active', x === b); });
+// Filter preset: remembered; reloads at once, except Custom, which reveals
+// the corner inputs (Enter or Reload applies them).
+wfFilterFill(_rvEl('rv-filter'));
+wfFilterRestore(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax'), _rvEl('rv-filter-custom'), prefGet('rv.filter', null));
+_rvEl('rv-filter').addEventListener('change', function() {
+  wfFilterSyncCustom(_rvEl('rv-filter'), _rvEl('rv-filter-custom'));
+  if (_rvEl('rv-filter').value === 'custom') { _rvEl('rv-fmin').focus(); return; }
   if (reviewState.eventId) loadReviewWaveforms();
+  else prefSet('rv.filter', wfFilterState(_rvEl('rv-filter'), _rvEl('rv-fmin'), _rvEl('rv-fmax')));
 });
 ['rv-channel', 'rv-spectrogram'].forEach(function(id) {
   _rvEl(id).addEventListener('change', function() { if (reviewState.eventId) loadReviewWaveforms(); });

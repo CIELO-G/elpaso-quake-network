@@ -1678,10 +1678,18 @@
   .review-controls label { color: var(--muted); font-size: .62rem; text-transform: uppercase; }
   .review-controls .rv-group-label { margin-left: var(--space-1); }
   .review-controls .seg-btn { font-size: .65rem; padding: .18rem .5rem; }
-  .review-controls .rv-key-hint {
-    margin-left: auto; color: var(--muted); font-size: .58rem; opacity: .75;
-    font-family: var(--font-mono); white-space: nowrap;
-  }
+  .review-controls .rv-keys { margin-left: auto; font-size: .75rem; font-weight: 700; color: var(--muted); min-width: 1.6rem; }
+  .review-controls .rv-keys:hover { color: var(--text); }
+  .review-controls .rv-hist { font-size: .85rem; line-height: 1; padding: .1rem .45rem; }
+  .review-controls .rv-check { text-transform: none; font-size: .68rem; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; }
+  .review-controls #rv-reload svg { color: var(--muted); }
+  /* \u2212before / +after window in one compact group */
+  .rv-window { display: inline-flex; align-items: center; gap: .15rem; }
+  .rv-window .rv-win-sign { font-family: var(--font-mono); font-size: .68rem; color: var(--muted); padding: 0 .1rem; }
+  .review-controls .rv-window input[type="number"] { width: 3.4rem; }
+  /* Header: location actions and the decision group */
+  .review-header .rv-hgroup { display: inline-flex; align-items: center; gap: .4rem; }
+  .review-header .rv-hgroup + .rv-hgroup { padding-left: .75rem; border-left: 1px solid var(--border); }
   .review-controls select, .review-controls input[type="number"] {
     background: var(--bg);
     border: 1px solid var(--border);
@@ -1716,7 +1724,11 @@
   /* Below ~1500 px the controls wrap; make the break fall between the signal
      controls and the picking controls instead of wherever it happens to. */
   .rv-break { display: block; flex-basis: 100%; height: 0; }
-  @media (max-width: 1500px) { .review-controls .rv-key-hint { display: none; } }
+  /* Shared filter preset select + custom corner inputs */
+  .wave-filter { max-width: 11.5rem; }
+  .wave-filter-custom { display: inline-flex; align-items: center; gap: .2rem; font-size: .65rem; color: var(--muted); }
+  .wave-filter-custom[hidden] { display: none; }
+  .wave-filter-custom input[type="number"] { width: 3.6rem !important; }
   .review-controls .rv-vsep { width: 1px; height: 1rem; background: var(--border); margin: 0 .15rem; }
 
   /* ============================================================
@@ -1778,6 +1790,11 @@
     min-height: 0;
   }
   .rv-map-wrap { flex: 1 1 55%; min-height: 180px; position: relative; display: flex; flex-direction: column; }
+  .rv-map-controls { bottom: 8px; left: 8px; }
+  .rv-map-controls .map-ctl-btn { padding: .22rem .5rem; font-size: .62rem; }
+  .rv-map-controls .layers-panel { width: 224px; }
+  .rv-map-legend .leg-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; border: 1px solid #334155; }
+  .rv-map-legend span[hidden] { display: none; }
   #rv-map-container { flex: 1; min-height: 0; }
   .rv-ring-label { font-size: 9px; color: var(--muted); white-space: nowrap; position: relative; left: -14px; top: -6px; }
   .rv-map-legend .leg-ring { display: inline-block; width: 9px; height: 9px; border: 1.5px solid #fbbf24; border-radius: 50%; }
@@ -1997,7 +2014,10 @@
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     font-size: .68rem;
+    flex-wrap: wrap;
   }
+  .waveform-controls label { white-space: nowrap; }
+  .waveform-controls .wave-filter { max-width: 10rem; }
   .waveform-controls label { color: var(--muted); font-size: .62rem; text-transform: uppercase; }
   .waveform-controls select {
     background: var(--bg);

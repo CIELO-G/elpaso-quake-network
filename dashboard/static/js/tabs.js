@@ -36,9 +36,11 @@ function fitNetwork() {
   else map.flyTo(MAP_INIT_VIEW, MAP_INIT_ZOOM, { duration: 0.6 });
 }
 
-(function wireLayersPanel() {
-  var btn = document.getElementById('layers-btn'), panel = document.getElementById('layers-panel');
-  var badge = document.getElementById('layers-count');
+// A Layers button that opens a popover panel. Used by the Monitor map and
+// by the review map; the badge counts the overlay rows that are on.
+function wireLayersPopover(btnId, panelId, badgeId) {
+  var btn = document.getElementById(btnId), panel = document.getElementById(panelId);
+  var badge = document.getElementById(badgeId);
   if (!btn || !panel) return;
   function setOpen(open) {
     panel.hidden = !open;
@@ -48,11 +50,15 @@ function fitNetwork() {
   btn.addEventListener('click', function(e) { e.stopPropagation(); setOpen(panel.hidden); });
   panel.addEventListener('click', function(e) { e.stopPropagation(); });
   document.addEventListener('click', function() { if (!panel.hidden) setOpen(false); });
-  document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && !panel.hidden) setOpen(false); });
+  // Esc closes the panel and nothing else (review mode's own Esc runs later).
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape' && !panel.hidden) { setOpen(false); e.stopImmediatePropagation(); }
+  });
   // Badge = number of overlays currently on; tracks .active changes, including
   // the lazy-loading layers that flip after their fetch.
   function updateCount() {
-    var n = panel.querySelectorAll('.map-toggle-btn.active').length;
+    var n = panel.querySelectorAll('.lp-row.active').length;
+    if (!badge) return;
     badge.textContent = n ? String(n) : '';
     badge.hidden = !n;
   }
@@ -60,7 +66,9 @@ function fitNetwork() {
     new MutationObserver(updateCount).observe(panel, { subtree: true, attributes: true, attributeFilter: ['class'] });
   }
   updateCount();
-})();
+}
+wireLayersPopover('layers-btn', 'layers-panel', 'layers-count');
+wireLayersPopover('rv-layers-btn', 'rv-layers-panel', 'rv-layers-count');
 
 (function wireLegendToggle() {
   var lg = document.getElementById('map-legend'), t = document.getElementById('ml-toggle');

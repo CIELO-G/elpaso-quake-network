@@ -697,6 +697,65 @@ function createWaveView(cfg) {
 }
 
 // Compact row for a trace that has no samples (missing file, gap, retired).
+// ── Band-pass presets ───────────────────────────────────────────
+// Standard monitoring bands for a 100 sps local network, shared by review
+// mode, the Waveviewer and the event popup. fmin alone is a high-pass and
+// both corners a band-pass (the API chooses the filter from what is sent;
+// 4 corners, zero phase). 'custom' reveals the two corner inputs.
+var WAVE_FILTERS = [
+  { id: 'raw',    label: 'Raw',                  fmin: null, fmax: null, title: 'No filter' },
+  { id: 'hp1',    label: 'HP 1 Hz',              fmin: 1,    fmax: null, title: 'High-pass 1 Hz: removes microseism and long-period drift, keeps everything above' },
+  { id: 'reg',    label: '0.5\u20135 Hz \u00b7 Regional',  fmin: 0.5, fmax: 5,  title: 'Regional events beyond ~100 km: low-frequency energy, cuts cultural noise' },
+  { id: 'loc',    label: '1\u201310 Hz \u00b7 Local',      fmin: 1,   fmax: 10, title: 'General local-earthquake band' },
+  { id: 'loc2',   label: '2\u201320 Hz \u00b7 Small local',fmin: 2,   fmax: 20, title: 'Small nearby events: drops microseism and traffic rumble, keeps the sharp onset' },
+  { id: 'hf',     label: '5\u201330 Hz \u00b7 Onsets',     fmin: 5,   fmax: 30, title: 'Sharpest P onsets for picking very local events' },
+  { id: 'custom', label: 'Custom\u2026',          custom: true, title: 'Enter your own corners (Hz)' },
+];
+function wfFilterGet(id) {
+  for (var i = 0; i < WAVE_FILTERS.length; i++) if (WAVE_FILTERS[i].id === id) return WAVE_FILTERS[i];
+  return WAVE_FILTERS[0];
+}
+function wfFilterFill(sel) {
+  if (!sel || sel.options.length) return;
+  sel.innerHTML = WAVE_FILTERS.map(function(f) {
+    return '<option value="' + f.id + '" title="' + esc(f.title || '') + '">' + esc(f.label) + '</option>';
+  }).join('');
+  sel.title = wfFilterGet(sel.value).title || '';
+}
+// Show the corner inputs only for Custom.
+function wfFilterSyncCustom(sel, wrap) {
+  if (!sel) return;
+  var f = wfFilterGet(sel.value);
+  if (wrap) wrap.hidden = !f.custom;
+  sel.title = f.title || '';
+}
+// {id, fmin, fmax, query, error} from the select plus the custom inputs.
+function wfFilterRead(sel, minEl, maxEl) {
+  var f = wfFilterGet(sel ? sel.value : 'raw'), fmin = f.fmin, fmax = f.fmax, err = null;
+  if (f.custom) {
+    fmin = parseFloat(minEl && minEl.value); fmax = parseFloat(maxEl && maxEl.value);
+    if (!(fmin > 0)) fmin = null;
+    if (!(fmax > 0)) fmax = null;
+    if (fmin == null && fmax == null) err = 'Custom filter: enter at least one corner frequency.';
+    else if (fmin != null && fmax != null && fmin >= fmax) err = 'Custom filter: the low corner must be below the high corner.';
+    else if ((fmax != null && fmax > 50) || (fmin != null && fmin > 50)) err = 'Custom filter: corners must be 50 Hz or less.';
+  }
+  var q = '';
+  if (!err && fmin != null) q += '&freqmin=' + fmin;
+  if (!err && fmax != null) q += '&freqmax=' + fmax;
+  return { id: f.id, fmin: fmin, fmax: fmax, query: q, error: err };
+}
+function wfFilterState(sel, minEl, maxEl) {
+  return { id: sel ? sel.value : 'raw', fmin: minEl ? minEl.value : '', fmax: maxEl ? maxEl.value : '' };
+}
+function wfFilterRestore(sel, minEl, maxEl, wrap, saved) {
+  if (!sel) return;
+  if (saved && saved.id && wfFilterGet(saved.id).id === saved.id) sel.value = saved.id;
+  if (minEl && saved) minEl.value = saved.fmin || '';
+  if (maxEl && saved) maxEl.value = saved.fmax || '';
+  wfFilterSyncCustom(sel, wrap);
+}
+
 function _noDataRow(tr, cls) {
   var div = document.createElement('div');
   div.className = cls + ' no-data';
@@ -770,11 +829,12 @@ function showEventWaveforms(eventId) {
   var before = document.getElementById('wf-before').value;
   var after = document.getElementById('wf-after').value;
   var showSpec = document.getElementById('wf-spectrogram').checked;
+  var flt = wfFilterRead(document.getElementById('wf-filter'));
 
   if (channel === '3C') {
     // Fetch all 3 components and group by station
     var channels3 = ['EHZ', 'EHN', 'EHE'];
-    var baseUrl = '/api/event/' + encodeURIComponent(eventId) + '/waveforms?window_before=' + before + '&window_after=' + after + '&spectrogram=' + showSpec;
+    var baseUrl = '/api/event/' + encodeURIComponent(eventId) + '/waveforms?window_before=' + before + '&window_after=' + after + '&spectrogram=' + showSpec + flt.query;
     Promise.all(channels3.map(function(ch) {
       return fetchJSON(baseUrl + '&channel=' + ch);
     })).then(function(results) {
@@ -813,7 +873,7 @@ function showEventWaveforms(eventId) {
       body.innerHTML = '<div class="empty-state">Failed to load waveforms.</div>';
     });
   } else {
-    fetchJSON('/api/event/' + encodeURIComponent(eventId) + '/waveforms?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&spectrogram=' + showSpec)
+    fetchJSON('/api/event/' + encodeURIComponent(eventId) + '/waveforms?channel=' + channel + '&window_before=' + before + '&window_after=' + after + '&spectrogram=' + showSpec + flt.query)
       .then(function(data) {
         if (currentWaveformEventId !== eventId) return;
         if (!data.traces || data.traces.length === 0) {
@@ -836,6 +896,18 @@ document.getElementById('wf-close').addEventListener('click', function() {
 document.getElementById('wf-reload').addEventListener('click', function() {
   if (currentWaveformEventId) showEventWaveforms(currentWaveformEventId);
 });
+// Filter preset: remembered, reloads the open event.
+(function() {
+  var sel = document.getElementById('wf-filter');
+  if (!sel) return;
+  wfFilterFill(sel);
+  wfFilterRestore(sel, null, null, null, { id: prefGet('wf.filter', 'raw') });
+  sel.addEventListener('change', function() {
+    wfFilterSyncCustom(sel, null);
+    prefSet('wf.filter', sel.value);
+    if (currentWaveformEventId) showEventWaveforms(currentWaveformEventId);
+  });
+})();
 document.getElementById('wf-review').addEventListener('click', function() {
   if (!currentWaveformEventId) return;
   document.getElementById('waveform-overlay').classList.remove('visible');

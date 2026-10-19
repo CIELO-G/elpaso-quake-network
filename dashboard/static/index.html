@@ -562,16 +562,14 @@
       <option value="EHE">East (EHE/HHE)</option>
       <option value="3C">3-Component</option>
     </select>
-    <label>Fmin</label>
-    <input type="number" id="wv-fmin" placeholder="Hz" min="1" max="50" step="1" style="width:4rem" />
-    <label>Fmax</label>
-    <input type="number" id="wv-fmax" placeholder="Hz" min="1" max="50" step="1" style="width:4rem" />
-    <div class="seg" role="group" aria-label="Filter presets" id="wv-filter-presets" title="Band-pass presets (Hz)">
-      <button class="seg-btn" data-f="">Raw</button>
-      <button class="seg-btn" data-f="1,20">1&ndash;20</button>
-      <button class="seg-btn" data-f="2,10">2&ndash;10</button>
-      <button class="seg-btn" data-f="5,15">5&ndash;15</button>
-    </div>
+    <label>Filter</label>
+    <select id="wv-filter" class="wave-filter" aria-label="Band-pass filter"></select>
+    <span class="wave-filter-custom" id="wv-filter-custom" hidden>
+      <input type="number" id="wv-fmin" placeholder="low" min="0.05" max="50" step="0.1" aria-label="Low corner (Hz)" />
+      <span>&ndash;</span>
+      <input type="number" id="wv-fmax" placeholder="high" min="0.1" max="50" step="0.1" aria-label="High corner (Hz)" />
+      <span>Hz</span>
+    </span>
     <label style="font-size:.7rem;cursor:pointer"><input type="checkbox" id="wv-spectrogram"> Spectrogram</label>
     <div class="seg" role="group" aria-label="Step the window">
       <button class="seg-btn" id="wv-prev" title="Previous window">&lsaquo;</button>
@@ -645,6 +643,8 @@
       <option value="30" selected>30s</option>
       <option value="60">60s</option>
     </select>
+    <label>Filter</label>
+    <select id="wf-filter" class="wave-filter" aria-label="Band-pass filter"></select>
     <button class="btn-sm btn-primary" id="wf-reload">Reload</button>
     <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="wf-spectrogram"> Spectrogram</label>
     <span class="wv-tools">
@@ -667,22 +667,26 @@
     <span class="review-queue-count" id="rv-queue" title="Unreviewed events remaining"></span>
     <span class="review-pick-status" id="rv-pick-status">0P + 0S picks</span>
     <span class="unsaved-dot" id="rv-unsaved-dot" title="Unsaved changes"></span>
-    <button class="btn-sm btn-primary" id="rv-relocate" title="Relocate with NonLinLoc from the current picks (R)">Relocate</button>
-    <button class="btn-sm" id="rv-save" disabled title="Relocate first to enable Save">Save</button>
-    <select id="rv-event-type" class="rv-event-type-select">
-      <option value="undetermined">Undetermined</option>
-      <option value="earthquake">Earthquake</option>
-      <option value="quarry_blast">Quarry Blast</option>
-      <option value="noise">Noise</option>
-    </select>
-    <button class="btn-sm icon-btn btn-confirm" id="rv-confirm" title="Confirm (c)">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-      <span class="btn-label">Confirm</span>
-    </button>
-    <button class="btn-sm icon-btn btn-reject" id="rv-reject" title="Reject (x)">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      <span class="btn-label">Reject</span>
-    </button>
+    <div class="rv-hgroup" role="group" aria-label="Location">
+      <button class="btn-sm btn-primary" id="rv-relocate" title="Relocate with NonLinLoc from the current picks (R)">Relocate</button>
+      <button class="btn-sm" id="rv-save" disabled title="Relocate first to enable Save">Save</button>
+    </div>
+    <div class="rv-hgroup" role="group" aria-label="Decision">
+      <select id="rv-event-type" class="rv-event-type-select" title="Event type saved with the decision">
+        <option value="undetermined">Undetermined</option>
+        <option value="earthquake">Earthquake</option>
+        <option value="quarry_blast">Quarry Blast</option>
+        <option value="noise">Noise</option>
+      </select>
+      <button class="btn-sm icon-btn btn-confirm" id="rv-confirm" title="Confirm (c)">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        <span class="btn-label">Confirm</span>
+      </button>
+      <button class="btn-sm icon-btn btn-reject" id="rv-reject" title="Reject (x)">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span class="btn-label">Reject</span>
+      </button>
+    </div>
     <button class="btn-sm btn-icon rv-close" id="rv-close" title="Close (Esc)" aria-label="Close review">&times;</button>
   </div>
   <div class="review-controls">
@@ -693,22 +697,25 @@
       <option value="EHE">East (EHE/HHE)</option>
       <option value="3C">3-Component</option>
     </select>
-    <label>Before</label>
-    <input type="number" id="rv-before" value="10" min="1" max="120" step="1" />
-    <label>After</label>
-    <input type="number" id="rv-after" value="60" min="5" max="600" step="5" />
-    <label>Fmin</label>
-    <input type="number" id="rv-fmin" placeholder="Hz" min="1" max="50" step="1" />
-    <label>Fmax</label>
-    <input type="number" id="rv-fmax" placeholder="Hz" min="1" max="50" step="1" />
-    <div class="seg" role="group" aria-label="Filter presets" id="rv-filter-presets" title="Band-pass presets (Hz)">
-      <button class="seg-btn" data-f="">Raw</button>
-      <button class="seg-btn" data-f="1,20">1&ndash;20</button>
-      <button class="seg-btn" data-f="2,10">2&ndash;10</button>
-      <button class="seg-btn" data-f="5,15">5&ndash;15</button>
-    </div>
-    <button class="btn-sm btn-primary" id="rv-reload">Reload</button>
-    <label style="margin-left:.5rem;font-size:.7rem;cursor:pointer"><input type="checkbox" id="rv-spectrogram"> Spectrogram</label>
+    <label>Window</label>
+    <span class="rv-window" title="Seconds before and after the origin time">
+      <span class="rv-win-sign">&minus;</span><input type="number" id="rv-before" value="10" min="1" max="120" step="1" aria-label="Seconds before origin time" />
+      <span class="rv-win-sign">+</span><input type="number" id="rv-after" value="60" min="5" max="600" step="5" aria-label="Seconds after origin time" />
+      <span class="rv-win-sign">s</span>
+    </span>
+    <label>Filter</label>
+    <select id="rv-filter" class="wave-filter" aria-label="Band-pass filter"></select>
+    <span class="wave-filter-custom" id="rv-filter-custom" hidden>
+      <input type="number" id="rv-fmin" placeholder="low" min="0.05" max="50" step="0.1" aria-label="Low corner (Hz)" />
+      <span>&ndash;</span>
+      <input type="number" id="rv-fmax" placeholder="high" min="0.1" max="50" step="0.1" aria-label="High corner (Hz)" />
+      <span>Hz</span>
+    </span>
+    <label class="rv-check"><input type="checkbox" id="rv-spectrogram"> Spectrogram</label>
+    <button class="btn-sm icon-btn" id="rv-reload" title="Reload the traces with these settings (Enter in a field also reloads)">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      Reload
+    </button>
     <span class="rv-break" aria-hidden="true"></span>
     <label class="rv-group-label">Mode</label>
     <div class="seg" role="group" aria-label="Pick mode">
@@ -728,7 +735,10 @@
       <button class="seg-btn" data-align="p" title="Each trace shifted so its P pick (or predicted P) sits at 0 (A toggles)">P</button>
     </div>
     <label class="rv-group-label">Scale</label>
-    <button class="btn-sm" id="rv-scale">Per trace</button>
+    <div class="seg" role="group" aria-label="Amplitude scale" id="rv-scale">
+      <button class="seg-btn active" data-scale="auto" title="Each trace scaled to its own visible peak (T toggles)">Per trace</button>
+      <button class="seg-btn" data-scale="common" title="One amplitude scale for all traces: true relative amplitudes (T toggles)">Common</button>
+    </div>
     <div class="seg" role="group" aria-label="Gain">
       <button class="seg-btn" id="rv-gain-down" title="Gain down (↓)">&minus;</button>
       <button class="seg-btn rv-gain-readout" id="rv-gain" title="Gain; click to reset">&times;1</button>
@@ -736,10 +746,10 @@
     </div>
     <span class="rv-vsep" aria-hidden="true"></span>
     <div class="seg" role="group" aria-label="History">
-      <button class="seg-btn" id="rv-undo" disabled title="Undo (Ctrl+Z)">&#8630; Undo</button>
-      <button class="seg-btn" id="rv-redo" disabled title="Redo (Ctrl+Y)">&#8631; Redo</button>
+      <button class="seg-btn rv-hist" id="rv-undo" disabled title="Undo (Ctrl+Z)" aria-label="Undo">&#8630;</button>
+      <button class="seg-btn rv-hist" id="rv-redo" disabled title="Redo (Ctrl+Y)" aria-label="Redo">&#8631;</button>
     </div>
-    <span class="rv-key-hint" title="Keyboard shortcuts (see Help)">P S D G Z &middot; A T &middot; + &minus; 0 &larr; &rarr; &uarr; &darr; &middot; ^Z ^Y &middot; R c x n Esc</span>
+    <button class="btn-sm btn-icon rv-keys" id="rv-keys" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</button>
   </div>
   <div class="review-body-wrapper">
     <div class="review-body" id="rv-body">
@@ -748,11 +758,41 @@
     <div class="review-map-panel" id="rv-map-panel">
       <div class="rv-map-wrap">
         <div id="rv-map-container"></div>
+        <!-- Same Layers popover as the Monitor map (shared .lp-* styles,
+             wired by wireLayersPopover in tabs.js); state lives in review.js. -->
+        <div class="map-bottom-controls rv-map-controls">
+          <button class="map-ctl-btn" id="rv-layers-btn" aria-expanded="false" aria-controls="rv-layers-panel" title="Basemap and overlays">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            Layers<span class="lp-count-badge" id="rv-layers-count" hidden></span>
+          </button>
+          <div class="layers-panel" id="rv-layers-panel" hidden>
+            <div class="lp-section">
+              <div class="lp-title">Basemap</div>
+              <div class="lp-basemaps" id="rv-basemaps" role="radiogroup" aria-label="Basemap">
+                <button class="lp-base" data-style="dark" role="radio"><i class="lp-swatch sw-dark"></i>Dark</button>
+                <button class="lp-base" data-style="light" role="radio"><i class="lp-swatch sw-light"></i>Light</button>
+                <button class="lp-base" data-style="satellite" role="radio"><i class="lp-swatch sw-sat"></i>Satellite</button>
+                <button class="lp-base" data-style="osm" role="radio"><i class="lp-swatch sw-osm"></i>Roads</button>
+              </div>
+            </div>
+            <div class="lp-section">
+              <div class="lp-title">Overlays</div>
+              <div class="lp-rows" id="rv-layer-rows" role="group" aria-label="Overlays">
+                <button class="lp-row" data-layer="rings" role="switch"><i class="lp-check"></i><span class="lp-label">Distance rings</span><span class="lp-sub">From the current location</span></button>
+                <button class="lp-row" data-layer="events" role="switch"><i class="lp-check"></i><span class="lp-label">Nearby events</span><span class="lp-sub">Other catalog events in the Monitor range</span></button>
+                <button class="lp-row" data-layer="faults" role="switch"><i class="lp-check"></i><span class="lp-label">Faults</span><span class="lp-sub">USGS Quaternary faults</span></button>
+                <button class="lp-row" data-layer="quarries" role="switch"><i class="lp-check"></i><span class="lp-label">Quarries</span><span class="lp-sub">MSHA mines + OSM pits</span></button>
+                <button class="lp-row" data-layer="study" role="switch"><i class="lp-check"></i><span class="lp-label">Study area</span><span class="lp-sub">Association / location grid bounds</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="rv-map-legend">
-          <span><span class="leg-line" style="background:#64748b;border-style:dashed"></span> Dist</span>
+          <span id="rv-leg-rings"><span class="leg-line" style="background:#64748b;border-style:dashed"></span> Dist</span>
           <span>&#9650; Station</span>
           <span>&#9733; Event</span>
           <span><span class="leg-ring"></span> Catalog</span>
+          <span id="rv-leg-events" hidden><span class="leg-dot"></span> Nearby</span>
         </div>
       </div>
       <div class="rv-picks" id="rv-picks">
