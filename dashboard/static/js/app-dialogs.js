@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.1';
+var APP_VERSION = '1.3.2';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.2', date: '2026-10-19', items: [
+    'Palette tuned: white surfaces on cool grey for contrast, clearer semantic colours and a livelier accent; selected controls carry an accent tint; 4 px corners and hairline card shadows.',
+  ]},
   { version: '1.3.1', date: '2026-10-19', items: [
     'Typeface: IBM Plex Sans and Plex Mono, bundled with the app (no font CDN), with tabular figures everywhere numbers line up.',
     'Map and plot colours (event dots, station triangles, picks, pipeline steps) now come from the stylesheet, so they match the palette in both themes.',
