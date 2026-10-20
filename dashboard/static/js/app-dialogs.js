@@ -7,10 +7,16 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.2.1';
+var APP_VERSION = '1.3.0';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.0', date: '2026-10-19', items: [
+    'New look: neutral greys instead of the stock web palette, calmer semantic colours, one small corner radius, no pills, flat chrome.',
+    'Labels are sentence case at a readable size; the tracked uppercase captions are gone.',
+    'Tabs are plain text on a rule with the active one underlined; selected segments are a tint, not an orange fill. Pipeline state badges are tinted, Start / Stop are outlined.',
+    'Catalog: status reads as plain text with a small dot; detector and triage tags are quiet mono labels.',
+  ]},
   { version: '1.2.1', date: '2026-10-19', items: [
     'Review map: Layers panel with the same basemaps and overlays as the Monitor map (faults, quarries, study area), plus distance rings and the other catalog events in range; choices remembered.',
     'Waveform filtering: one preset list everywhere (HP 1 Hz, 0.5\u20135 regional, 1\u201310 local, 2\u201320 small local, 5\u201330 onsets, custom corners); the last choice is remembered. Event popup gains the filter.',
