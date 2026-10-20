@@ -332,9 +332,47 @@ function _showToast(e) {
   setTimeout(function() { if (t.parentNode) t.remove(); }, 12000);
 }
 
+// Tally for the selected range: confirmed (any type but noise), waiting for
+// review, and everything detected. Reads the list the map was given, so it
+// follows the Range buttons without another request.
+function renderEventCounts(events) {
+  var confirmed = 0, queue = 0, byType = {};
+  events.forEach(function(e) {
+    if (e.review_status === 'confirmed') {
+      if (e.event_type === 'noise') return;
+      confirmed++;
+      var t = e.event_type || 'undetermined';
+      byType[t] = (byType[t] || 0) + 1;
+    } else if (!e.review_status && e.triage !== 'auto_reject') {
+      queue++;
+    }
+  });
+  var wrap = document.getElementById('map-counts');
+  document.getElementById('mc-confirmed').textContent = confirmed;
+  document.getElementById('mc-queue').textContent = queue;
+  document.getElementById('mc-total').textContent = events.length;
+  var parts = Object.keys(byType).sort().map(function(t) {
+    var name = t === 'quarry_blast' ? 'quarry blast' : t;
+    return byType[t] + ' ' + name + (byType[t] === 1 ? '' : 's');
+  });
+  wrap.querySelector('[data-status="confirmed"]').title = parts.length
+    ? 'Confirmed by a reviewer: ' + parts.join(', ')
+    : 'Confirmed by a reviewer';
+  wrap.hidden = false;
+}
+
+document.getElementById('map-counts').addEventListener('click', function(ev) {
+  var b = ev.target.closest('.mc-item'); if (!b) return;
+  document.getElementById('cat-review-filter').value = b.getAttribute('data-status') || '';
+  catPage = 1;
+  switchTab('catalog');
+  if (tabDataLoaded.catalog) loadCatalogTable();
+});
+
 function renderEvents(events) {
   _notifyNewEvents(events);
   allEvents = events;
+  renderEventCounts(events || []);
   eventLayer.clearLayers();
   if (!events || events.length === 0) return;
   events.forEach(function(e) {

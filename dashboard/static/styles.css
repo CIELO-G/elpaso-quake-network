@@ -1303,6 +1303,22 @@
   .map-ctl-btn.active { border-color: var(--accent); }
   .map-ctl-btn.active svg { color: var(--accent); }
   .map-ctl-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Event tally beside the Layers button */
+  .map-counts {
+    display: inline-flex; align-items: stretch;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-md); font-size: var(--text-xs); color: var(--muted);
+  }
+  .map-counts[hidden] { display: none; }
+  .map-counts .mc-item {
+    background: none; border: none; padding: .3rem .6rem; cursor: pointer;
+    font: inherit; color: inherit; white-space: nowrap; transition: background .12s;
+  }
+  .map-counts .mc-item + .mc-item { border-left: 1px solid var(--border); }
+  .map-counts .mc-item b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+  .map-counts .mc-item:hover { background: var(--sel); color: var(--text); }
+  .map-counts .mc-item:hover b { color: var(--accent); }
+  .map-counts .mc-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .lp-count-badge {
     min-width: 1.1rem; padding: 0 .3rem; border-radius: var(--radius);
     background: var(--accent); color: #fff; font-size: var(--text-2xs); line-height: 1.1rem; text-align: center;
