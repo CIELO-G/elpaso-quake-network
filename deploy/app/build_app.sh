@@ -77,6 +77,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key>      <string>ElPasoMonitor</string>
     <key>CFBundleIconFile</key>        <string>AppIcon</string>
     <key>NSHighResolutionCapable</key> <true/>
+    <key>LSArchitecturePriority</key>  <array><string>arm64</string></array>
 </dict>
 </plist>
 PLIST
@@ -118,7 +119,10 @@ export ALERT_SMTP_HOST='${ALERT_SMTP_HOST:-}'
 export ALERT_SMTP_PORT='${ALERT_SMTP_PORT:-}'
 export ALERT_SMTP_PASSWORD='${ALERT_SMTP_PASSWORD:-}'
 export ALERT_WEBHOOK_URL='${ALERT_WEBHOOK_URL:-}'
-exec "$PYTHON" -m dashboard --app --host $HOST >> logs/app.log 2>&1
+# Finder can start this script under Rosetta (x86_64), and children inherit
+# that: /usr/bin/git then loads an x86_64 libxcrun, which the Command Line
+# Tools no longer ship, so the public-site push failed. Force native arm64.
+exec /usr/bin/arch -arm64 "$PYTHON" -m dashboard --app --host $HOST >> logs/app.log 2>&1
 LAUNCHER
 chmod 700 "$APP/Contents/MacOS/ElPasoMonitor"   # holds the dashboard password
 
