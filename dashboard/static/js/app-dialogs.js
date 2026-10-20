@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.2';
+var APP_VERSION = '1.3.3';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.3', date: '2026-10-20', items: [
+    'Filter preset 0.5\u20132 Hz \u00b7 Rg / blast: isolates the short-period Rayleigh wave that shallow quarry blasts excite, for the blast-versus-earthquake call.',
+  ]},
   { version: '1.3.2', date: '2026-10-19', items: [
     'Palette tuned: white surfaces on cool grey for contrast, clearer semantic colours and a livelier accent; selected controls carry an accent tint; 4 px corners and hairline card shadows.',
   ]},

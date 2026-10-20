@@ -1799,7 +1799,8 @@
     padding: .15rem .3rem;
     font-size: var(--text-xs);
     font-family: inherit;
-    width: 5rem;
+    width: auto;
+    min-width: 5rem;
   }
   .review-controls input[type="number"] { width: 4rem; }
   .review-controls .rv-zoom-readout { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 6.5rem; text-align: right; }

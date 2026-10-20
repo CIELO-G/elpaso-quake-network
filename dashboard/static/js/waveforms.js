@@ -705,6 +705,7 @@ function createWaveView(cfg) {
 var WAVE_FILTERS = [
   { id: 'raw',    label: 'Raw',                  fmin: null, fmax: null, title: 'No filter' },
   { id: 'hp1',    label: 'HP 1 Hz',              fmin: 1,    fmax: null, title: 'High-pass 1 Hz: removes microseism and long-period drift, keeps everything above' },
+  { id: 'rg',     label: '0.5\u20132 Hz \u00b7 Rg / blast',fmin: 0.5, fmax: 2,  title: 'Rg surface wave from shallow sources (quarry blasts): 0.5\u20132 s periods; cuts body-wave and cultural energy above 2 Hz' },
   { id: 'reg',    label: '0.5\u20135 Hz \u00b7 Regional',  fmin: 0.5, fmax: 5,  title: 'Regional events beyond ~100 km: low-frequency energy, cuts cultural noise' },
   { id: 'loc',    label: '1\u201310 Hz \u00b7 Local',      fmin: 1,   fmax: 10, title: 'General local-earthquake band' },
   { id: 'loc2',   label: '2\u201320 Hz \u00b7 Small local',fmin: 2,   fmax: 20, title: 'Small nearby events: drops microseism and traffic rumble, keeps the sharp onset' },
