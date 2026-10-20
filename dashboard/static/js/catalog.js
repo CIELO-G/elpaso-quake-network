@@ -299,8 +299,8 @@ showEventDetail = function(eventId) {
 
       // Waveform + Review buttons
       html += '<div style="margin-top:.5rem;display:flex;gap:.3rem">';
-      html += '<button class="btn-sm btn-primary" id="btn-view-waveforms" style="flex:1">View Waveforms</button>';
-      html += '<button class="btn-sm" id="btn-review-event" style="flex:1;background:var(--green);border-color:var(--green);color:#fff">Review</button>';
+      html += '<button class="btn-sm" id="btn-view-waveforms" style="flex:1">View Waveforms</button>';
+      html += '<button class="btn-sm btn-primary" id="btn-review-event" style="flex:1">Review</button>';
       html += '</div>';
 
       body.innerHTML = html;

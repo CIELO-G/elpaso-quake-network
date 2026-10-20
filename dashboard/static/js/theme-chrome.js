@@ -41,8 +41,23 @@ function _applyThemeUI(theme) {
   }
 }
 
+// Resolve a design token to a concrete colour for code that cannot take a
+// var(): canvas drawing, Leaflet vector layers, SVG attributes. Values are
+// memoised per theme because marker loops ask for the same few tokens
+// hundreds of times; switchAppTheme() drops the cache.
+var _cssColorCache = {};
+function cssColor(name, fallback) {
+  var hit = _cssColorCache[name];
+  if (hit) return hit;
+  var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!v) return fallback || '#808080';
+  _cssColorCache[name] = v;
+  return v;
+}
+
 function switchAppTheme(theme) {
   _currentAppTheme = theme;
+  _cssColorCache = {};
   if (theme === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
   } else {
@@ -63,6 +78,8 @@ function switchAppTheme(theme) {
   }
   // Review map basemap follows the theme unless it is satellite / roads
   if (typeof rvOnThemeChange === 'function') rvOnThemeChange(theme);
+  // Canvases bake colours in at draw time; repaint the one that is showing.
+  if (typeof renderCompleteness === 'function' && typeof activeTab !== 'undefined' && activeTab === 'pipeline') renderCompleteness();
   // Redraw any visible waveform canvases so they pick up the new theme colors
   if (typeof reviewState !== 'undefined' && reviewState.traces && reviewState.traces.length > 0) {
     document.querySelectorAll('.review-trace canvas:not(.spectrogram-canvas)').forEach(function(canvas) {

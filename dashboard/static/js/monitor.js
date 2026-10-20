@@ -160,27 +160,21 @@ function renderStationHealth(healthData) {
 // ── Render events on map (click for detail) ─────────────────────
 let allEvents = [];
 
-// Fixed palette per event category. One solid colour per type; magnitude
-// is encoded in dot radius (see _eventRadius), not in colour.
-var EVENT_TYPE_COLORS = {
-  earthquake:   '#3b82f6',   // blue
-  quarry_blast: '#f59e0b',   // amber
-  unreviewed:   '#94a3b8',   // muted gray
-};
-
+// One solid colour per event category (tokens --ev-*); magnitude is
+// encoded in dot radius (see _eventRadius), not in colour. Resolved at call
+// time because Leaflet's SVG renderer needs a literal colour.
 function eventMapStyle(e) {
-  // Fill colour + stroke colour keyed to review status and event type.
   var status = e.review_status || '';
   var type = e.event_type || '';
   if (status === 'confirmed') {
     if (type === 'quarry_blast') {
-      return { fill: EVENT_TYPE_COLORS.quarry_blast, stroke: '#78350f' };
+      return { fill: cssColor('--ev-qb'), stroke: cssColor('--ev-qb-stroke') };
     }
-    // Earthquake (and undetermined-but-confirmed): solid blue, size = magnitude.
-    return { fill: EVENT_TYPE_COLORS.earthquake, stroke: '#1e3a8a' };
+    // Earthquake (and undetermined-but-confirmed): size = magnitude.
+    return { fill: cssColor('--ev-eq'), stroke: cssColor('--ev-eq-stroke') };
   }
   // Unreviewed (or any other non-rejected state).
-  return { fill: EVENT_TYPE_COLORS.unreviewed, stroke: '#334155' };
+  return { fill: cssColor('--ev-new'), stroke: cssColor('--ev-new-stroke') };
 }
 
 // Map marker radius from magnitude. Min ~3px so M~0 events stay visible;
@@ -348,7 +342,7 @@ function renderEvents(events) {
     if (!shouldRenderEventOnMap(e)) return;
     L.marker([e.latitude, e.longitude], { icon: _eventIcon(e) })
     .bindTooltip(
-      '<b>' + esc(e.event_id) + '</b><br>' + esc(e.time) + '<br><span style="color:#94a3b8;font-size:.7rem">' + esc(formatLocalTime(e.time)) + '</span><br>M ' + (e.magnitude != null ? e.magnitude.toFixed(1) : '?') + ' \u00b7 ' + (e.depth_km != null ? e.depth_km.toFixed(1) : '?') + ' km<br>' + (e.num_picks || 0) + ' picks',
+      '<b>' + esc(e.event_id) + '</b><br>' + esc(e.time) + '<br><span style="color:var(--muted);font-size:var(--text-xs)">' + esc(formatLocalTime(e.time)) + '</span><br>M ' + (e.magnitude != null ? e.magnitude.toFixed(1) : '?') + ' \u00b7 ' + (e.depth_km != null ? e.depth_km.toFixed(1) : '?') + ' km<br>' + (e.num_picks || 0) + ' picks',
       { className: '' }
     )
     .on('click', function() { showEventDetail(e.event_id); })

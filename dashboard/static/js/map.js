@@ -7,9 +7,10 @@
  */
 
 // ── Constants ───────────────────────────────────────────────────
+// Used in inline styles only, so the var() form is enough and tracks the theme.
 const STEP_COLORS = {
-  ingest: '#3b82f6', process: '#f59e0b', detect: '#22c55e',
-  associate: '#a855f7', phaseno: '#ec4899', catalog: '#64748b'
+  ingest: 'var(--step-ingest)', process: 'var(--step-process)', detect: 'var(--step-detect)',
+  associate: 'var(--step-associate)', phaseno: 'var(--step-phaseno)', catalog: 'var(--step-catalog)'
 };
 const STEP_LABELS = {
   ingest: '1 Ingest', process: '2 Process', detect: '3 Detect',
@@ -22,7 +23,8 @@ const STEP_SHORT = {
 const STATUS_ICON = {
   pending: '', running: '\u25b6', completed: '\u2713', failed: '\u2717', skipped: '\u2014'
 };
-const HEALTH_COLORS = { ok: '#10b981', warning: '#f59e0b', error: '#ef4444', unknown: '#64748b', retired: '#94a3b8' };
+// Station health → design token; stationIcon() puts these in a style attribute.
+const HEALTH_COLORS = { ok: 'var(--health-ok)', warning: 'var(--health-warn)', error: 'var(--health-bad)', unknown: 'var(--health-unknown)', retired: 'var(--health-retired)' };
 
 // ── State ───────────────────────────────────────────────────────
 let filterStartDate = '';
@@ -129,7 +131,7 @@ var _studyAreaBounds = [[MAP_INIT_VIEW[0] - 1.0, MAP_INIT_VIEW[1] - 1.0], [MAP_I
 var _studyAreaRects = [];
 // One rectangle per map (the review map draws its own copy).
 function makeStudyAreaRect(pane) {
-  var opts = { color: '#ef4444', weight: 1.5, dashArray: '6 4', fill: false, interactive: false };
+  var opts = { color: cssColor('--study-area'), weight: 1.5, dashArray: '6 4', fill: false, interactive: false };
   if (pane) opts.pane = pane;
   var rect = L.rectangle(_studyAreaBounds, opts);
   _studyAreaRects.push(rect);
@@ -358,7 +360,7 @@ function showPulseMarker(lat, lon) {
 // Slight drop shadow for depth, white stroke for contrast on any base map,
 // rounded line joins so the apex doesn't look spiky.
 function stationIcon(color) {
-  color = color || '#10b981';
+  color = color || HEALTH_COLORS.ok;
   return L.divIcon({
     className: '',
     iconSize: [18, 18],
@@ -366,11 +368,10 @@ function stationIcon(color) {
     html:
       '<svg width="18" height="18" viewBox="0 0 18 18" style="overflow:visible">' +
         '<polygon points="9,2 16,15 2,15"' +
-          ' fill="' + esc(color) + '"' +
           ' stroke="#ffffff"' +
           ' stroke-width="1.5"' +
           ' stroke-linejoin="round"' +
-          ' style="filter:drop-shadow(0 1px 1.5px rgba(0,0,0,0.45))"/>' +
+          ' style="fill:' + esc(color) + ';filter:drop-shadow(0 1px 1.5px rgba(0,0,0,0.45))"/>' +
       '</svg>'
   });
 }

@@ -1103,7 +1103,7 @@ function _rvAddDistanceRings(layerGroup, lat, lon, pane) {
   var numRings = Math.ceil(maxDist / ringStep);
   for (var ri = 1; ri <= numRings; ri++) {
     var ringKm = ri * ringStep;
-    var circleOpts = { radius: ringKm * 1000, color: '#64748b', weight: 0.8, opacity: 0.5, fill: false, dashArray: '4 4', interactive: false };
+    var circleOpts = { radius: ringKm * 1000, color: cssColor('--muted'), weight: 0.8, opacity: 0.5, fill: false, dashArray: '4 4', interactive: false };
     var labelOpts = { icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<span class="rv-ring-label">' + ringKm + ' km</span>' }), interactive: false };
     if (pane) { circleOpts.pane = pane; labelOpts.pane = pane; }
     layerGroup.addLayer(L.circle([lat, lon], circleOpts));
@@ -1264,7 +1264,7 @@ function updateReviewMap() {
     var key = tr.network + '.' + tr.station;
     if (seenSta[key]) return;
     seenSta[key] = true;
-    var marker = L.marker([tr.latitude, tr.longitude], { icon: stationIcon(withPicks[key] ? '#3b82f6' : '#94a3b8') });
+    var marker = L.marker([tr.latitude, tr.longitude], { icon: stationIcon(withPicks[key] ? 'var(--blue)' : 'var(--gray)') });
     marker.bindTooltip(key + (withPicks[key] ? '' : ' · no picks'), { permanent: false, direction: 'top', className: 'station-tooltip' });
     marker.on('click', function() { _rvFocusStation(tr.network, tr.station); });
     reviewMapLayers.addLayer(marker);
@@ -1278,12 +1278,13 @@ function updateReviewMap() {
     if (reviewState.relocated && r && reviewState.eventLat != null) {
       // Catalog position (hollow) → relocated position, plus the error ellipse.
       var catLatLng = [reviewState.eventLat, reviewState.eventLon];
-      reviewMapLayers.addLayer(L.polyline([catLatLng, evLatLng], { color: '#fbbf24', weight: 1.5, dashArray: '3 4', interactive: false }));
-      reviewMapLayers.addLayer(L.circleMarker(catLatLng, { radius: 6, color: '#fbbf24', weight: 1.5, fill: false, interactive: true })
+      var refColor = cssColor('--ref-loc');
+      reviewMapLayers.addLayer(L.polyline([catLatLng, evLatLng], { color: refColor, weight: 1.5, dashArray: '3 4', interactive: false }));
+      reviewMapLayers.addLayer(L.circleMarker(catLatLng, { radius: 6, color: refColor, weight: 1.5, fill: false, interactive: true })
         .bindTooltip('Catalog location', { direction: 'top' }));
       if (r.ellipse_major_km) {
         reviewMapLayers.addLayer(L.polygon(_rvEllipsePoints(loc.lat, loc.lon, r.ellipse_major_km, r.ellipse_minor_km || r.ellipse_major_km, r.ellipse_azimuth_deg), {
-          color: '#fbbf24', weight: 1, fillColor: '#fbbf24', fillOpacity: 0.12, interactive: false,
+          color: refColor, weight: 1, fillColor: refColor, fillOpacity: 0.12, interactive: false,
         }));
       }
       bounds.push(catLatLng);

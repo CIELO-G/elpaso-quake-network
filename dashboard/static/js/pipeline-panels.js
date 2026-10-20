@@ -171,14 +171,28 @@ function renderThroughput(t) {
   }).join('');
 }
 
-// ── Completeness color (dark to green) ────────────────────────────
+// ── Completeness colour ──────────────────────────────────────────
+// A ramp from a faint tint of the theme's green (one file) to the full
+// green (the day's maximum), built from the tokens so both themes match.
+// Canvas needs literal colours, so the tokens are parsed once per render
+// (the calendar paints ~25k cells; see renderCompleteness).
+function _hexToRgb(hex) {
+  var h = hex.replace('#', '');
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  var n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function _mixRgb(a, b, t) {
+  return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * t) + ',' + Math.round(a[1] + (b[1] - a[1]) * t) + ',' + Math.round(a[2] + (b[2] - a[2]) * t) + ')';
+}
 function completenessColor(val, max) {
-  if (val === 0) return getComputedStyle(document.documentElement).getPropertyValue('--surface').trim();
-  var t = Math.min(val / max, 1);
-  var r = Math.round(22 + (34 - 22) * t);
-  var g = Math.round(101 + (197 - 101) * t);
-  var b = Math.round(52 + (94 - 52) * t);
-  return 'rgb(' + r + ',' + g + ',' + b + ')';
+  var surface = cssColor('--surface', '#ffffff');
+  if (val === 0) return surface;
+  var green = _hexToRgb(cssColor('--green', '#2f7a3e')), base = _hexToRgb(surface);
+  // 0 files is the bare surface; from one file upward the ramp starts at a
+  // 45 % tint so a single file is clearly "something" and max is solid.
+  var t = 0.45 + 0.55 * Math.min(val / max, 1);
+  return _mixRgb(base, green, t);
 }
 
 // ── Render data completeness calendar ────────────────────────────

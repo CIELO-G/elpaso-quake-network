@@ -82,10 +82,10 @@ function _waveColors() {
     grid:     v('--border',    '#e2e8f0'),
     accent:   v('--accent',    '#ea680c'),
     mono:     v('--font-mono', 'ui-monospace, Menlo, monospace'),
-    pickP:    '#ef4444',
-    pickS:    '#22c55e',
-    predP:    '#0891b2',
-    predS:    '#d97706',
+    pickP:    v('--pick-p',    '#b42a22'),
+    pickS:    v('--pick-s',    '#2f7a3e'),
+    predP:    v('--pred-p',    '#2d8a9e'),
+    predS:    v('--pred-s',    '#a8701a'),
   };
 }
 
@@ -417,7 +417,7 @@ function _paintSpectrogram(ctx, img, trace, eventTime, picks, cssW, cssH, view) 
     var frac = (parseTimeStr(pick.time) - vs) / dur;
     if (frac < 0 || frac > 1) return;
     var px = frac * cssW;
-    ctx.strokeStyle = pick.phase === 'P' ? '#ef4444' : '#22c55e';
+    ctx.strokeStyle = pick.phase === 'P' ? cssColor('--pick-p') : cssColor('--pick-s');
     ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, cssH); ctx.stroke();
@@ -428,7 +428,7 @@ function _paintSpectrogram(ctx, img, trace, eventTime, picks, cssW, cssH, view) 
   if (eventTime) {
     var frac2 = (parseTimeStr(eventTime) - vs) / dur;
     if (frac2 >= 0 && frac2 <= 1) {
-      ctx.strokeStyle = _isLightTheme() ? '#334155' : '#ffffff';
+      ctx.strokeStyle = cssColor('--text');
       ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(frac2 * cssW, 0); ctx.lineTo(frac2 * cssW, cssH); ctx.stroke();
