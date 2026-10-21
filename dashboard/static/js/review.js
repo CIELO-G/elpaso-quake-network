@@ -257,6 +257,7 @@ function _scheduleCrosshair(canvas, trace, clientX) {
     var near = findNearestPick(a.canvas, a.clientX, a.trace);
     var hi = near ? near.pick : null;
     if (hi !== reviewState._hiPick) { reviewState._hiPick = hi; }
+    if (!reviewState.dragPick) a.canvas.style.cursor = (hi && _rvIsAddMode()) ? 'grab' : '';
     drawReviewCanvas(a.canvas, a.trace);
     _drawCursorCrosshair(a.canvas, a.trace, a.clientX, hi);
   });
@@ -757,39 +758,66 @@ function _rvAfterPicksChanged(edited, net, sta) {
   else _rvScheduleRedraw();
 }
 
+// ── Pick actions ────────────────────────────────────────────────
+// Shared by the mouse (click, right-click, drag) and the keyboard (P / S /
+// D over a trace), so neither path needs a mode switch first.
+var _rvHover = null;   // { canvas, trace, clientX } for the canvas under the cursor
+
+function _rvAddPickAt(canvas, trace, clientX, phase) {
+  pushUndo();
+  reviewState.picks.push({
+    network: trace.network, station: trace.station, channel: trace.channel,
+    phase: phase, time: timeToIso(canvasToTime(canvas, clientX, trace)),
+    probability: 0.8, amplitude: 0, manual: true,
+  });
+  _rvAfterPicksChanged(true, trace.network, trace.station);
+}
+// Removes the pick within reach of the cursor; false when there is none.
+function _rvDeletePickNear(canvas, trace, clientX) {
+  var found = findNearestPick(canvas, clientX, trace);
+  if (!found) return false;
+  pushUndo();
+  reviewState.picks.splice(found.index, 1);
+  reviewState._hiPick = null;
+  _rvAfterPicksChanged(true, trace.network, trace.station);
+  return true;
+}
+function _rvBeginDrag(canvas, found) {
+  pushUndo();
+  reviewState.dragPick = found;
+  reviewState.dragCanvas = canvas;
+  canvas.style.cursor = 'grabbing';
+}
+function _rvIsAddMode() { return reviewState.pickMode === 'addP' || reviewState.pickMode === 'addS'; }
+
 function attachCanvasEvents(canvas, trace) {
   canvas.addEventListener('mousedown', function(e) {
     if (e.button !== 0) return;
     var mode = reviewState.pickMode;
-    if (mode === 'addP' || mode === 'addS') {
-      pushUndo();
-      var t = canvasToTime(canvas, e.clientX, trace);
-      reviewState.picks.push({
-        network: trace.network, station: trace.station, channel: trace.channel,
-        phase: mode === 'addP' ? 'P' : 'S', time: timeToIso(t),
-        probability: 0.8, amplitude: 0, manual: true,
-      });
-      _rvAfterPicksChanged(true, trace.network, trace.station);
+    if (_rvIsAddMode()) {
+      // In the add modes the mouse does everything: Shift+click deletes the
+      // pick under the cursor, pressing on a pick drags it, anywhere else
+      // adds the mode's phase (right-click adds S, see contextmenu).
+      var near = findNearestPick(canvas, e.clientX, trace);
+      if (e.shiftKey) { if (near) _rvDeletePickNear(canvas, trace, e.clientX); e.preventDefault(); return; }
+      if (near) { _rvBeginDrag(canvas, near); e.preventDefault(); return; }
+      _rvAddPickAt(canvas, trace, e.clientX, mode === 'addP' ? 'P' : 'S');
     } else if (mode === 'delete') {
-      var found = findNearestPick(canvas, e.clientX, trace);
-      if (found) {
-        pushUndo();
-        reviewState.picks.splice(found.index, 1);
-        reviewState._hiPick = null;
-        _rvAfterPicksChanged(true, trace.network, trace.station);
-      }
+      _rvDeletePickNear(canvas, trace, e.clientX);
     } else if (mode === 'drag') {
       var found2 = findNearestPick(canvas, e.clientX, trace);
-      if (found2) {
-        pushUndo();
-        reviewState.dragPick = found2;
-        reviewState.dragCanvas = canvas;
-        canvas.style.cursor = 'grabbing';
-      }
+      if (found2) _rvBeginDrag(canvas, found2);
     } else if (mode === 'zoom') {
       reviewState.zoomDrag = { canvas: canvas, x0: e.clientX, x1: e.clientX };
       e.preventDefault();
     }
+  });
+
+  // Right-click adds an S pick in the add modes; elsewhere the browser menu
+  // is of no use over a trace either, so it is always suppressed.
+  canvas.addEventListener('contextmenu', function(e) {
+    e.preventDefault();
+    if (_rvIsAddMode() && !reviewState.dragPick) _rvAddPickAt(canvas, trace, e.clientX, 'S');
   });
 
   // Ctrl/Cmd + wheel (also trackpad pinch) zooms about the cursor;
@@ -813,6 +841,7 @@ function attachCanvasEvents(canvas, trace) {
   });
 
   canvas.addEventListener('mousemove', function(e) {
+    _rvHover = { canvas: canvas, trace: trace, clientX: e.clientX };
     if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) {
       reviewState.zoomDrag.x1 = e.clientX;
       if (canvas.classList.contains('spectrogram-canvas')) return;
@@ -828,7 +857,7 @@ function attachCanvasEvents(canvas, trace) {
       _drawCursorInfo(ctx, g.W, Math.max(a, b), 'Δ ' + dt.toFixed(3) + ' s', c.trace, c.mono);
       return;
     }
-    if (reviewState.pickMode === 'drag' && reviewState.dragPick && reviewState.dragCanvas === canvas) {
+    if (reviewState.dragPick && reviewState.dragCanvas === canvas) {
       reviewState.dragPick.pick.time = timeToIso(canvasToTime(canvas, e.clientX, trace));
       redrawStationCanvases(trace.network, trace.station);
       return;
@@ -838,6 +867,8 @@ function attachCanvasEvents(canvas, trace) {
 
   canvas.addEventListener('mouseleave', function() {
     _activeCrosshair = null;
+    _rvHover = null;
+    canvas.style.cursor = '';
     if (reviewState.zoomDrag && reviewState.zoomDrag.canvas === canvas) reviewState.zoomDrag = null;
     var wasDragging = reviewState.dragPick && reviewState.dragCanvas === canvas;
     if (wasDragging) {
@@ -1581,6 +1612,12 @@ document.addEventListener('keydown', function(e) {
   if ((e.ctrlKey || e.metaKey) && (key === 'y' || (key === 'z' && e.shiftKey))) { redo(); e.preventDefault(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+  // Over a trace, P / S / D act at the cursor; elsewhere they pick a mode.
+  var h = _rvHover;
+  if (h && !reviewState.dragPick && !reviewState.zoomDrag) {
+    if (key === 'p' || key === 's') { _rvAddPickAt(h.canvas, h.trace, h.clientX, key.toUpperCase()); e.preventDefault(); return; }
+    if (key === 'd' || key === 'delete' || key === 'backspace') { _rvDeletePickNear(h.canvas, h.trace, h.clientX); e.preventDefault(); return; }
+  }
   var modeMap = { p: 'addP', s: 'addS', d: 'delete', g: 'drag', z: 'zoom' };
   if (modeMap[key]) { _rvSetPickMode(modeMap[key]); e.preventDefault(); return; }
   switch (key) {

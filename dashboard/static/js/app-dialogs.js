@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.4';
+var APP_VERSION = '1.3.5';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.5', date: '2026-10-20', items: [
+    'Review picking without mode switches: hover a trace and press P or S to drop a pick at the cursor, D or Delete to remove the one under it. Left click adds P, right-click adds S, Shift+click deletes, pressing on a pick drags it. Mode buttons stay as a fallback.',
+  ]},
   { version: '1.3.4', date: '2026-10-20', items: [
     'Monitor: event tally beside the Layers button (confirmed, to review, detected) for the selected range; hover for the confirmed breakdown by type, click to open the catalog filtered the same way.',
   ]},
@@ -115,7 +118,7 @@ var SHORTCUTS = [
   ['Catalog', [['↑ ↓  Home End', 'Move between rows'], ['PgUp PgDn', 'Previous / next page'], ['Enter', 'Open on the map'], ['R', 'Open in review mode'], ['W', 'Open waveforms']]],
   ['Stations', [['↑ ↓', 'Move between rows'], ['Enter', 'Select station'], ['H', 'Open its helicorder']]],
   ['Waveviewer / Waveforms', [['drag', 'Zoom to a span (shows Δt)'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['double-click / 0', 'Fit the whole window'], ['+ / −  ← →', 'Zoom / pan'], ['↑ ↓', 'Gain up / down'], ['T', 'Per-trace / common scale']]],
-  ['Review — picking', [['P / S', 'Add P or S pick on click'], ['D', 'Delete-pick mode'], ['G', 'Drag-pick mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Delete (pick table)', 'Delete the focused pick']]],
+  ['Review — picking', [['P / S (over a trace)', 'Add a P or S pick at the cursor'], ['D / Delete (over a pick)', 'Delete the pick under the cursor'], ['click / right-click', 'Add P / add S'], ['Shift + click', 'Delete the pick under the cursor'], ['press on a pick', 'Drag it'], ['P S D G Z (off the traces)', 'Switch mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Delete (pick table)', 'Delete the focused pick']]],
   ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×, double-click fits'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window'], ['A', 'Align on origin time / on P'], ['T', 'Per-trace / common scale'], ['↑ ↓', 'Gain up / down']]],
   ['Review — decisions', [['R', 'Relocate'], ['c', 'Confirm (as-is when not relocated) and open next'], ['x', 'Reject and open next'], ['n', 'Next unreviewed'], ['Esc', 'Fit, then close']]],
 ];
