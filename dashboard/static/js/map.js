@@ -36,11 +36,22 @@ const MAP_INIT_VIEW = [31.85, -106.40];
 const MAP_INIT_ZOOM = 10;
 const map = L.map('map', {
   zoomControl: false,        // we render a custom control top-right (see below)
-  zoomSnap: 0,               // allow any fractional zoom level — smooth feel
-  zoomDelta: 0.5,            // half-step per +/- click instead of full integer
-  wheelPxPerZoomLevel: 60,   // scroll responsiveness — lower = faster zoom per scroll tick
+  // Zoom feel: half-level snap so raster tiles are never far from a native
+  // scale (fractional levels resample them soft), a whole level per +/-
+  // click, and a wheel that needs less travel and less settling time.
+  zoomSnap: 0.5,
+  zoomDelta: 1,
+  wheelPxPerZoomLevel: 40,   // default 60: fewer pixels of scroll per level
+  wheelDebounceTime: 20,     // default 40 ms: zoom starts sooner after the first tick
   zoomAnimation: true,
+  zoomAnimationThreshold: 8,
+  inertiaDeceleration: 4000, // default 3000: panning stops a little sooner
 }).setView(MAP_INIT_VIEW, MAP_INIT_ZOOM);
+
+// Raster tile options shared by every raster basemap: don't re-request
+// tiles mid-animation, and keep a wider ring of cached tiles so a zoom
+// out lands on something already drawn.
+var RASTER_TILE_OPTS = { updateWhenZooming: false, keepBuffer: 4, maxZoom: 19 };
 
 // CARTO's raster basemaps require an API key since 2026-08. The key is
 // injected at runtime by /api/mapconfig.js (window.CARTO_BASEMAPS_KEY,
@@ -56,11 +67,10 @@ function makeBasemapLayer(theme) {
   var key = window.CARTO_BASEMAPS_KEY || '';
   if (key) {
     return L.tileLayer(
-      'https://basemaps.cartocdn.com/' + style + '_all/{z}/{x}/{y}{r}.png?key=' + key, {
+      'https://basemaps.cartocdn.com/' + style + '_all/{z}/{x}/{y}{r}.png?key=' + key, Object.assign({
         attribution: '&copy; <a href="https://carto.com/attributions">CARTO</a> ' +
           '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
-        maxZoom: 19
-      });
+      }, RASTER_TILE_OPTS));
   }
   return L.maplibreGL({
     style: 'https://tiles.openfreemap.org/styles/' + (style === 'light' ? 'positron' : 'dark'),
@@ -75,15 +85,13 @@ function makeBasemapLayer(theme) {
 // map keeps one instance of each here (safe to re-add to the same map).
 function makeRasterBasemap(which) {
   if (which === 'satellite') {
-    return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', Object.assign({
       attribution: '&copy; <a href="https://www.esri.com/">Esri</a> &mdash; Sources: Esri, Maxar, Earthstar',
-      maxZoom: 19
-    });
+    }, RASTER_TILE_OPTS));
   }
-  return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', Object.assign({
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    maxZoom: 19
-  });
+  }, RASTER_TILE_OPTS));
 }
 var mapTileLayers = { satellite: makeRasterBasemap('satellite'), osm: makeRasterBasemap('osm') };
 var currentMapStyle = _currentAppTheme === 'light' ? 'light' : 'dark';

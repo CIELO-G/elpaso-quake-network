@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.8';
+var APP_VERSION = '1.3.9';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.9', date: '2026-10-20', items: [
+    'Monitor map: quicker zoom (less scroll per level, shorter settle, a whole level per + / \u2212 click, half-level snap so tiles stay sharp) and tiles are no longer re-requested mid-animation.',
+  ]},
   { version: '1.3.8', date: '2026-10-20', items: [
     'Review mode: larger map (wider side panel, more of its height to the map).',
   ]},
