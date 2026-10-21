@@ -27,8 +27,15 @@ var stState = {
   sortBy: 'status',
   sortDir: 1,
   selected: null,
+  noise: {},             // station -> /api/noise/summary row (vertical channel)
+  noiseAt: 0,            // ms timestamp of the last summary fetch
+  noiseAvailable: true,  // false once the API says the feature is not there
+  noiseRange: prefGet('st.noiseRange', '7d'),
+  noiseCache: {},        // 'sta|cha|range' -> {at, ppsd, daily}
 };
 var ST_DETAIL_TTL = 60000;
+var ST_NOISE_TTL = 300000;
+var ST_NOISE_RANGES = { '1d': 1, '7d': 7, '30d': 30 };
 var ST_RANK = { error: 0, unknown: 1, warning: 2, ok: 3, retired: 4 };
 var ST_LABEL = { ok: 'Online', warning: 'Intermittent', error: 'Offline', unknown: 'Unknown', retired: 'Retired' };
 var ST_PILL = { ok: 'h-ok', warning: 'h-warn', error: 'h-bad', unknown: 'h-bad', retired: 'retired' };
@@ -80,6 +87,24 @@ function _stFetchDetails(stations, limit) {
   });
 }
 
+// Network noise summary (one row per station, vertical channel), cached
+// for five minutes. A 404 means the backend has no noise step yet: the
+// column and drawer section then say so instead of erroring.
+function _stFetchNoiseSummary(force) {
+  if (!stState.noiseAvailable && !force) return Promise.resolve(null);
+  if (!force && Date.now() - stState.noiseAt < ST_NOISE_TTL) return Promise.resolve(null);
+  return fetchJSON('/api/noise/summary?days=7').then(function(d) {
+    stState.noise = {};
+    ((d && d.stations) || []).forEach(function(r) { stState.noise[r.sta] = r; });
+    stState.noiseAt = Date.now();
+    stState.noiseAvailable = true;
+    return d;
+  }).catch(function(err) {
+    if (/404/.test(err && err.message || '')) stState.noiseAvailable = false;
+    return null;
+  });
+}
+
 function loadStationsTab(force) {
   if (typeof loadStationJobs === 'function') loadStationJobs(false);
   if (stState.loading) return;
@@ -89,6 +114,7 @@ function loadStationsTab(force) {
     fetchJSON('/api/stations'),
     fetchJSON('/api/station_health'),
     sweepDue ? fetchJSON('/api/station_picks').catch(function() { return null; }) : Promise.resolve(stState.picks),
+    _stFetchNoiseSummary(force),
   ]).then(function(r) {
     stState.stations = r[0] || [];
     stState.health = {};
@@ -102,7 +128,7 @@ function loadStationsTab(force) {
       return _stFetchDetails(active, 4);
     }
   }).catch(function(err) {
-    document.getElementById('st-tbody').innerHTML = '<tr><td colspan="10" class="ov-empty" style="color:var(--red)">Failed to load stations: ' + esc(err.message || err) + '</td></tr>';
+    document.getElementById('st-tbody').innerHTML = '<tr><td colspan="11" class="ov-empty" style="color:var(--red)">Failed to load stations: ' + esc(err.message || err) + '</td></tr>';
   }).then(function() {
     stState.loading = false;
     renderStationsTable();
@@ -119,6 +145,7 @@ var ST_COLUMNS = [
   { key: 'latency',  label: 'Latency',    num: true },
   { key: 'cov14',    label: 'Cover 14 d', num: true },
   { key: 'picks7',   label: 'Picks 7 d',  num: true },
+  { key: 'noise',    label: 'Noise 0.2\u20131 s', num: true },
   { key: 'start',    label: 'Since',      cls: 'mono dim' },
   { key: 'end',      label: 'Retired',    cls: 'mono dim' },
 ];
@@ -141,6 +168,7 @@ function _stRows() {
       latency: d ? d.latency_hours : null,
       cov14: d ? d.days_covered : null,
       picks7: _stPicks(s.station, 7),
+      noise: stState.noise[s.station] ? stState.noise[s.station].med_db_mid : null,
     };
   }).sort(function(a, b) {
     var k = stState.sortBy, dir = stState.sortDir, va, vb;
@@ -157,6 +185,18 @@ function _stRows() {
     if (va > vb) return dir;
     return (a.s.station < b.s.station) ? -1 : 1;
   });
+}
+
+// Table cell: mid-band median with its bar, a trend arrow, and the status
+// word when the channel is not simply OK.
+function _stNoiseCell(s) {
+  if (s.end_date) return '<span class="ov-dim">\u2014</span>';
+  var n = stState.noise[s.station];
+  if (!n) return stState.noiseAvailable ? '<span class="ov-dim" title="No noise data yet">\u2014</span>' : '<span class="ov-dim">\u2014</span>';
+  var html = noiseBandCell(n.med_db_mid, 'mid', true);
+  if (n.trend_db != null) html += ' ' + noiseTrendCell(n.trend_db);
+  if (n.status && n.status !== 'ok') html += ' <span class="pill pill-' + NOISE_STATUS_PILL[n.status] + '" title="' + esc(n.status_reason || '') + '">' + NOISE_STATUS_LABEL[n.status] + '</span>';
+  return html;
 }
 
 var _stHeaderBuilt = false;
@@ -209,6 +249,7 @@ function renderStationsTable() {
       '<td class="num">' + lat + '</td>' +
       '<td class="num">' + cov + '</td>' +
       '<td class="num">' + (r.picks7 == null ? '—' : r.picks7.toLocaleString()) + '</td>' +
+      '<td class="num">' + _stNoiseCell(s) + '</td>' +
       '<td class="mono dim">' + esc(s.start_date || '—') + '</td>' +
       '<td class="mono dim">' + esc(s.end_date || '—') + '</td>' +
       '</tr>';
@@ -285,7 +326,74 @@ function renderStationDrawer(station) {
     html += '<div class="st-section"><div class="st-section-title">Raw files per day · ' + d.days_covered + '/' + d.days_window + ' days</div>' + _stDaysBars(d.days) + '</div>';
   }
   html += '<div class="st-section"><div class="st-section-title">Detections</div>' + _stPicksSpark(station) + '</div>';
+  html += _stNoiseSection(s);
   el.innerHTML = html;
+  _stNoiseLoad(s);
+}
+
+// ── Noise (PPSD) section ────────────────────────────────────────
+function _stNoiseSection(s) {
+  if (s.end_date || !stState.noiseAvailable) return '';
+  var n = stState.noise[s.station];
+  var html = '<div class="st-section st-noise" id="st-noise">' +
+    '<div class="st-section-head"><div class="st-section-title">Noise \u00b7 PPSD</div>' +
+    '<div class="seg st-seg" id="st-noise-range" role="group" aria-label="Noise range">' +
+    Object.keys(ST_NOISE_RANGES).map(function(k) { return '<button class="seg-btn' + (k === stState.noiseRange ? ' active' : '') + '" data-range="' + k + '">' + k.replace('d', ' d') + '</button>'; }).join('') +
+    '</div></div>';
+  if (!n) return html + '<div class="ov-empty">No noise data for this station yet.</div></div>';
+  var st = n.status || 'ok';
+  html += '<div class="st-noise-status"><span class="pill pill-' + NOISE_STATUS_PILL[st] + '">' + NOISE_STATUS_LABEL[st] + '</span>' +
+    (n.status_reason ? ' <span class="ov-dim">' + esc(n.status_reason) + '</span>' : '') +
+    '<span class="st-noise-meta mono">' + esc(n.cha || '') + ' \u00b7 ' + (n.days_with_data || 0) + ' d \u00b7 to ' + esc(n.last_day || '\u2014') + '</span></div>';
+  html += '<div class="st-noise-bands">' +
+    _stBand('Short', 'short', n.med_db_short, true) + _stBand('Mid', 'mid', n.med_db_mid, true) + _stBand('Microseism', 'micro', n.med_db_micro, n.sensor_long_period_valid !== false) +
+    '<div class="st-noise-band"><span class="st-noise-band-k">Above NHNM</span><span class="mono">' + (n.pct_above_nhnm != null ? Math.round(n.pct_above_nhnm * 100) + ' %' : '\u2014') + '</span></div>' +
+    '</div>';
+  html += '<canvas class="st-noise-ppsd" id="st-noise-ppsd" aria-label="Probabilistic power spectral density"></canvas>' +
+    '<div class="st-noise-legend"><span><i class="lg-dash"></i>NLNM / NHNM</span><span><i class="lg-line"></i>median</span><span><i class="lg-thin"></i>10\u201390 %</span><span class="st-noise-note" id="st-noise-note"></span></div>' +
+    '<div class="st-section-title st-noise-sub">Median by day \u00b7 last 30 days</div>' +
+    '<canvas class="st-noise-daily" id="st-noise-daily" aria-label="Median noise per day"></canvas>' +
+    '</div>';
+  return html;
+}
+function _stBand(label, band, db, valid) {
+  return '<div class="st-noise-band' + (valid ? '' : ' is-invalid') + '" title="' + esc(NOISE_BANDS[band].label) + (valid ? '' : ' \u00b7 below this sensor\u2019s corner: self-noise, not ground motion') + '">' +
+    '<span class="st-noise-band-k">' + label + ' <span class="ov-dim">' + esc(NOISE_BANDS[band].label) + '</span></span>' + noiseBandCell(db, band, valid) + '</div>';
+}
+
+// Fetch the PPSD for the selected range and the 30-day medians, then draw.
+// Results are cached per station / range; a stale selection is ignored.
+function _stNoiseLoad(s) {
+  var n = stState.noise[s.station];
+  var ppsdEl = document.getElementById('st-noise-ppsd'), dailyEl = document.getElementById('st-noise-daily');
+  if (!n || !ppsdEl || !dailyEl) return;
+  var days = ST_NOISE_RANGES[stState.noiseRange] || 7;
+  var end = n.last_day, start = _stDayOffset(end, -(days - 1));
+  var key = s.station + '|' + n.cha + '|' + stState.noiseRange;
+  var hit = stState.noiseCache[key];
+  var base = '/api/noise/' + encodeURIComponent(n.net + '.' + n.sta) + '/' + encodeURIComponent(n.cha) + (n.loc ? '?loc=' + encodeURIComponent(n.loc) + '&' : '?');
+  var p = (hit && Date.now() - hit.at < ST_NOISE_TTL) ? Promise.resolve(hit) : Promise.all([
+    fetchJSON(base + 'start=' + start + '&end=' + end),
+    fetchJSON(base.replace('?', '/daily?') + 'days=30'),
+  ]).then(function(r) { var v = { at: Date.now(), ppsd: r[0], daily: r[1] }; stState.noiseCache[key] = v; return v; });
+  ppsdEl.classList.add('loading');
+  p.then(function(v) {
+    if (stState.selected !== s.station || !document.body.contains(ppsdEl)) return;
+    ppsdEl.classList.remove('loading');
+    noiseRenderPpsd(ppsdEl, v.ppsd);
+    noiseRenderDaily(dailyEl, v.daily);
+    var note = document.getElementById('st-noise-note');
+    if (note) note.textContent = (v.ppsd.nseg || 0).toLocaleString() + ' segments \u00b7 ' + ((v.ppsd.days_used || []).length || days) + ' d';
+  }).catch(function(err) {
+    if (stState.selected !== s.station) return;
+    ppsdEl.classList.remove('loading');
+    var note = document.getElementById('st-noise-note');
+    if (note) { note.textContent = 'Noise data unavailable: ' + (err.message || err); note.style.color = 'var(--red)'; }
+  });
+}
+function _stDayOffset(day, n) {
+  var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 // Jump to a station's helicorder; `date` (YYYY-MM-DD, UTC) optional. The
@@ -323,6 +431,13 @@ var _heliPreselectDate = null;
     if (next && next.hasAttribute('data-sta')) { next.focus(); next.scrollIntoView({ block: 'nearest' }); ev.preventDefault(); }
   });
   document.getElementById('st-drawer').addEventListener('click', function(ev) {
+    var rb = ev.target.closest('#st-noise-range .seg-btn');
+    if (rb && stState.selected) {
+      stState.noiseRange = rb.getAttribute('data-range');
+      prefSet('st.noiseRange', stState.noiseRange);
+      renderStationDrawer(stState.selected);
+      return;
+    }
     var b = ev.target.closest('button[data-act]');
     if (!b || !stState.selected) return;
     var sta = stState.selected;

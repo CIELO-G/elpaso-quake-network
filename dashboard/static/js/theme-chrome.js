@@ -78,6 +78,7 @@ function switchAppTheme(theme) {
   }
   // Review map basemap follows the theme unless it is satellite / roads
   if (typeof rvOnThemeChange === 'function') rvOnThemeChange(theme);
+  if (typeof noiseOnThemeChange === 'function') noiseOnThemeChange();
   // Canvases bake colours in at draw time; repaint the one that is showing.
   if (typeof renderCompleteness === 'function' && typeof activeTab !== 'undefined' && activeTab === 'pipeline') renderCompleteness();
   // Redraw any visible waveform canvases so they pick up the new theme colors

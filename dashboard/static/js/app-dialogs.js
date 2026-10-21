@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.5';
+var APP_VERSION = '1.3.6';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.6', date: '2026-10-20', items: [
+    'Stations: noise measured per station as a probabilistic power spectral density (McNamara & Buland). Table gains a Noise column (0.2\u20131 s median against the Peterson models, weekly trend, channel status); the drawer shows the PPSD with NLNM / NHNM, median and 10\u201390 % band for 1, 7 or 30 days, and a period-by-day heat map.',
+  ]},
   { version: '1.3.5', date: '2026-10-20', items: [
     'Review picking without mode switches: hover a trace and press P or S to drop a pick at the cursor, D or Delete to remove the one under it. Left click adds P, right-click adds S, Shift+click deletes, pressing on a pick drags it. Mode buttons stay as a fallback.',
   ]},
