@@ -1171,7 +1171,7 @@ function initReviewMap() {
 
 function _rvSetMapStyle(style, persist) {
   if (!reviewMap) return;
-  if (['dark', 'light', 'satellite', 'osm'].indexOf(style) < 0) style = _currentAppTheme === 'light' ? 'light' : 'dark';
+  if (MAP_STYLES.indexOf(style) < 0) style = _currentAppTheme === 'light' ? 'light' : 'dark';
   if (_reviewTileLayer) reviewMap.removeLayer(_reviewTileLayer);
   _reviewTileLayer = makeBasemapLayer(style).addTo(reviewMap);
   _rvMap.style = style;
@@ -1182,7 +1182,7 @@ function _rvSetMapStyle(style, persist) {
 // Theme switch: a theme-coloured basemap follows the theme (what you see is
 // what's saved, as on the Monitor map); satellite / roads stay put.
 function rvOnThemeChange(theme) {
-  if (!reviewMap || _rvMap.style === 'satellite' || _rvMap.style === 'osm') return;
+  if (!reviewMap || RASTER_STYLES.indexOf(_rvMap.style) >= 0) return;
   _rvSetMapStyle(theme === 'light' ? 'light' : 'dark', prefGet('rv.map.style', null) != null);
 }
 

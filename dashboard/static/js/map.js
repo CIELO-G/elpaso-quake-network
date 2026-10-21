@@ -52,6 +52,9 @@ const map = L.map('map', {
 // tiles mid-animation, and keep a wider ring of cached tiles so a zoom
 // out lands on something already drawn.
 var RASTER_TILE_OPTS = { updateWhenZooming: false, keepBuffer: 4, maxZoom: 19 };
+// Basemaps that are not theme-coloured: a theme switch leaves them alone.
+var RASTER_STYLES = ['satellite', 'topo', 'osm'];
+var MAP_STYLES = ['dark', 'light'].concat(RASTER_STYLES);
 
 // CARTO's raster basemaps require an API key since 2026-08. The key is
 // injected at runtime by /api/mapconfig.js (window.CARTO_BASEMAPS_KEY,
@@ -62,7 +65,7 @@ var RASTER_TILE_OPTS = { updateWhenZooming: false, keepBuffer: 4, maxZoom: 19 };
 // GL layers cannot be shared across maps or reliably re-added after
 // removal, so every use site builds a fresh layer via this factory.
 function makeBasemapLayer(theme) {
-  if (theme === 'satellite' || theme === 'osm') return makeRasterBasemap(theme);
+  if (RASTER_STYLES.indexOf(theme) >= 0) return makeRasterBasemap(theme);
   var style = theme === 'light' ? 'light' : 'dark';
   var key = window.CARTO_BASEMAPS_KEY || '';
   if (key) {
@@ -89,11 +92,18 @@ function makeRasterBasemap(which) {
       attribution: '&copy; <a href="https://www.esri.com/">Esri</a> &mdash; Sources: Esri, Maxar, Earthstar',
     }, RASTER_TILE_OPTS));
   }
+  if (which === 'topo') {
+    // Esri World Topographic: hillshade, contours and labelled relief, worldwide.
+    return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', Object.assign({
+      attribution: '&copy; <a href="https://www.esri.com/">Esri</a> &mdash; Esri, HERE, Garmin, USGS, NGA, NOAA',
+    }, RASTER_TILE_OPTS));
+  }
   return L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', Object.assign({
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }, RASTER_TILE_OPTS));
 }
-var mapTileLayers = { satellite: makeRasterBasemap('satellite'), osm: makeRasterBasemap('osm') };
+var mapTileLayers = {};
+RASTER_STYLES.forEach(function(k) { mapTileLayers[k] = makeRasterBasemap(k); });
 var currentMapStyle = _currentAppTheme === 'light' ? 'light' : 'dark';
 var currentTileLayer = makeBasemapLayer(currentMapStyle);
 currentTileLayer.addTo(map);
@@ -127,7 +137,7 @@ document.querySelectorAll('.map-style-btn').forEach(function(btn) {
 // Open with the basemap you last chose (falls back to the theme's default).
 (function restoreMapStyle() {
   var saved = prefGet('map.style', null);
-  if (saved && ['dark', 'light', 'satellite', 'osm'].indexOf(saved) >= 0 && saved !== currentMapStyle) {
+  if (saved && MAP_STYLES.indexOf(saved) >= 0 && saved !== currentMapStyle) {
     if (_setMainMapStyle(saved)) _syncMapStyleButtons();
   }
 })();

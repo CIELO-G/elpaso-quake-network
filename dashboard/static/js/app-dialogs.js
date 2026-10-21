@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.9';
+var APP_VERSION = '1.3.10';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.10', date: '2026-10-20', items: [
+    'Basemaps: Topo (Esri World Topographic, relief and contours) on the Monitor and review maps.',
+  ]},
   { version: '1.3.9', date: '2026-10-20', items: [
     'Monitor map: quicker zoom (less scroll per level, shorter settle, a whole level per + / \u2212 click, half-level snap so tiles stay sharp) and tiles are no longer re-requested mid-animation.',
   ]},

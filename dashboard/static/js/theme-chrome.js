@@ -66,7 +66,8 @@ function switchAppTheme(theme) {
   localStorage.setItem('theme', theme);
   _applyThemeUI(theme);
   // Switch main map tiles if map is ready
-  if (typeof _setMainMapStyle === 'function' && typeof map !== 'undefined') {
+  // Satellite / Topo / Roads are not theme-coloured: leave them alone, as the review map does.
+  if (typeof _setMainMapStyle === 'function' && typeof map !== 'undefined' && !(typeof RASTER_STYLES !== 'undefined' && RASTER_STYLES.indexOf(currentMapStyle) >= 0)) {
     var mapStyle = theme === 'light' ? 'light' : 'dark';
     if (_setMainMapStyle(mapStyle)) {
       // Sync the map style buttons and remember it: what you see is what's saved
