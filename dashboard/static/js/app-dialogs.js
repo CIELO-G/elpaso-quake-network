@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.7';
+var APP_VERSION = '1.3.8';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.8', date: '2026-10-20', items: [
+    'Review mode: larger map (wider side panel, more of its height to the map).',
+  ]},
   { version: '1.3.7', date: '2026-10-20', items: [
     'Stations: wider detail drawer and taller noise plots; the Retired column is hidden while only active stations are listed.',
   ]},

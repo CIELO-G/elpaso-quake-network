@@ -1926,8 +1926,8 @@
     min-width: 0;
   }
   .review-map-panel {
-    flex: 0 0 40%;
-    max-width: 620px;
+    flex: 0 0 45%;
+    max-width: 720px;
     min-width: 350px;
     border-left: 1px solid var(--border);
     display: flex;
@@ -1936,7 +1936,7 @@
     position: relative;
     min-height: 0;
   }
-  .rv-map-wrap { flex: 1 1 55%; min-height: 180px; position: relative; display: flex; flex-direction: column; }
+  .rv-map-wrap { flex: 1 1 62%; min-height: 220px; position: relative; display: flex; flex-direction: column; }
   .rv-map-controls { bottom: 8px; left: 8px; }
   .rv-map-controls .map-ctl-btn { padding: .22rem .5rem; font-size: var(--text-2xs); }
   .rv-map-controls .layers-panel { width: 224px; }
@@ -1946,7 +1946,7 @@
   .rv-ring-label { font-size: 9px; color: var(--muted); white-space: nowrap; position: relative; left: -14px; top: -6px; }
   .rv-map-legend .leg-ring { display: inline-block; width: 9px; height: 9px; border: 1.5px solid var(--ref-loc); border-radius: 50%; }
   /* pick table under the map */
-  .rv-picks { flex: 0 1 45%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--surface); }
+  .rv-picks { flex: 0 1 38%; min-height: 120px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--surface); }
   .rv-picks-head { display: flex; align-items: baseline; justify-content: space-between; padding: .3rem .6rem .2rem; font-size: var(--text-xs); font-weight: 600; color: var(--text); }
   .rv-picks-hint { font-size: var(--text-2xs); color: var(--muted); font-weight: 400; }
   .rv-picks-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 .4rem .3rem; }
