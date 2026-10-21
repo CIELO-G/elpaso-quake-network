@@ -1,0 +1,27 @@
+# =============================================================================
+# El Paso Seismic Network - station noise (6-noise/noise.py)
+# =============================================================================
+# A PPSD (McNamara & Buland 2004) per channel-day from raw counts and
+# StationXML; the dashboard's Stations tab shows it (/api/noise/...).
+# Settings of the PPSD itself are fixed in lib/noise.py (agreed with the
+# dashboard): 1 h segments, 50 % overlap, 1-octave smoothing, 1/8-octave steps.
+
+# Whether the daily pipeline runs this step (right after ingest). Read at the
+# start of every day, so no restart is needed. Running noise.py by hand works
+# either way.
+enabled: true
+
+raw_dir: "output/1-raw"
+metadata_dir: "output/1-metadata"
+# .npz per channel-day and noise.db (table noise_daily).
+noise_dir: "output/6-noise"
+
+# Worker processes. One channel-day takes ~1.5 s on one core.
+workers: 6
+
+# -----------------------------------------------------------------------------
+# Logging
+# -----------------------------------------------------------------------------
+log_dir: "logs"
+log_max_bytes: 10485760    # 10 MB per log file
+log_backup_count: 5        # keep 5 rotated files

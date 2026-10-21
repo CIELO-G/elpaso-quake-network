@@ -148,7 +148,7 @@ def test_optional_step_failure_alerts_and_the_day_completes(out, monkeypatch):
     st = _status()
     res = rp._run_day("2026-09-27", _args(), st)
     assert res.ok
-    assert _scripts(calls) == ["ingest.py", "process.py", "detect.py", "associate.py", "step.py", "catalog.py"]
+    assert _scripts(calls) == ["ingest.py", "noise.py", "process.py", "detect.py", "associate.py", "step.py", "catalog.py"]
     status = {s["name"]: s["status"] for s in st["steps"]}
     assert status["phaseno"] == "failed" and status["catalog"] == "completed"
     assert len(notes) == 1 and "phaseno failed for 2026-09-27" in notes[0][0]
@@ -238,7 +238,7 @@ def test_run_day_only_steps_marks_others_skipped(out, monkeypatch):
     res = rp._run_day("2026-09-27", _args(), st, only_steps={"process", "detect"})
     assert res.ok and len(calls) == 2
     status = {s["name"]: s["status"] for s in st["steps"]}
-    assert status == {"ingest": "skipped", "process": "completed", "detect": "completed",
+    assert status == {"ingest": "skipped", "noise": "skipped", "process": "completed", "detect": "completed",
                       "associate": "skipped", "phaseno": "skipped", "catalog": "skipped"}
     assert calls[0][1] == "-u"
 
@@ -282,7 +282,7 @@ def test_load_station_expectations_reads_end_date(monkeypatch, tmp_path):
 
 def test_steps_are_selected_by_unique_name():
     assert len(set(rp.STEP_NAMES)) == len(rp.STEPS)
-    assert rp.STEP_NAMES == ["ingest", "process", "detect", "associate", "phaseno", "catalog"]
+    assert rp.STEP_NAMES == ["ingest", "noise", "process", "detect", "associate", "phaseno", "catalog"]
     assert rp._steps_after("ingest") == set(rp.STEP_NAMES) - {"ingest"}
     assert rp._steps_after("catalog") == set()
     statuses = rp._make_step_statuses()

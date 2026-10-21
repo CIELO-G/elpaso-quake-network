@@ -26,6 +26,9 @@ from dashboard.routes import (
     export as export_routes,
 )
 from dashboard.routes import (
+    noise as noise_routes,
+)
+from dashboard.routes import (
     pipeline as pipeline_routes,
 )
 from dashboard.routes import (
@@ -85,6 +88,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 app.include_router(system_routes.router)
 app.include_router(stations_routes.router)
 app.include_router(station_admin_routes.router)
+app.include_router(noise_routes.router)
 app.include_router(pipeline_routes.router)
 app.include_router(catalog_routes.router)
 app.include_router(waveforms_routes.router)

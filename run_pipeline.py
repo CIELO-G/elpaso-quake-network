@@ -96,6 +96,17 @@ STEPS: list[dict[str, Any]] = [
         "accepts_rebuild": False,
     },
     {
+        # Station noise PPSDs (lib/noise.py): raw counts + StationXML only.
+        "name": "noise",
+        "script": "6-noise/noise.py",
+        "config": "6-noise/config.yaml",
+        "log_file": "logs/noise.log",
+        "accepts_dates": True,
+        "accepts_force": False,
+        "accepts_rebuild": False,
+        "optional": True,
+    },
+    {
         "name": "process",
         "script": "2-processing/process.py",
         "config": "2-processing/config.yaml",

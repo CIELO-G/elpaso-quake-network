@@ -40,6 +40,7 @@ PICKS_DIR = OUTPUT_DIR / "3-picks"
 EVENTS_DIR = OUTPUT_DIR / "4-events"
 RAW_DIR = OUTPUT_DIR / "1-raw"
 PROCESSED_DIR = OUTPUT_DIR / "2-processed"
+NOISE_DIR = OUTPUT_DIR / "6-noise"
 FAULTS_FILE = STATIC_DIR / "faults.geojson"
 QUARRIES_FILE = STATIC_DIR / "quarries.geojson"
 
@@ -50,7 +51,7 @@ PIPELINE_PID_FILE = OUTPUT_DIR / "pipeline.pid"
 PIPELINE_START_DATE = date.fromisoformat(PIPELINE_START_DATE_ISO)
 LAG_HOURS = CONTINUOUS_LAG_HOURS
 
-VALID_STEP_NAMES = {"ingest", "process", "detect", "associate", "catalog"}
+VALID_STEP_NAMES = {"ingest", "noise", "process", "detect", "associate", "catalog"}
 
 # ── Log parsing ──────────────────────────────────────────────────
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
