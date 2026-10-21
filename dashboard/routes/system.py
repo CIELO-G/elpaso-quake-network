@@ -45,7 +45,11 @@ _app_start_time = time.monotonic()
 # ── HTML index + static asset ────────────────────────────────────
 @router.get("/", response_class=HTMLResponse)
 async def index():
-    return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
+    # no-cache: browsers revalidate (cheap, ETag) instead of heuristically
+    # keeping an old page that still points at the previous ?v= scripts.
+    return FileResponse(
+        STATIC_DIR / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"}
+    )
 
 
 @router.get("/api/mapconfig.js")
