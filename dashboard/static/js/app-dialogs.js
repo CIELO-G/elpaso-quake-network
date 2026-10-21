@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.6';
+var APP_VERSION = '1.3.7';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.7', date: '2026-10-20', items: [
+    'Stations: wider detail drawer and taller noise plots; the Retired column is hidden while only active stations are listed.',
+  ]},
   { version: '1.3.6', date: '2026-10-20', items: [
     'Stations: noise measured per station as a probabilistic power spectral density (McNamara & Buland). Table gains a Noise column (0.2\u20131 s median against the Peterson models, weekly trend, channel status); the drawer shows the PPSD with NLNM / NHNM, median and 10\u201390 % band for 1, 7 or 30 days, and a period-by-day heat map.',
   ]},

@@ -228,6 +228,7 @@ function renderStationsTable() {
   });
 
   var rows = _stRows();
+  thead.parentNode.classList.toggle('hide-retired-col', stState.filter === 'active');
   var nActive = stState.stations.filter(function(s) { return !s.end_date; }).length;
   var nRetired = stState.stations.length - nActive;
   document.getElementById('st-summary').textContent =
