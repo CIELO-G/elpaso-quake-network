@@ -231,12 +231,14 @@ def test_summary_rows_trend_and_status(api):
     for i in range(14):  # previous week -130 dB, last week -120 dB
         write_day(noise_dir, END - timedelta(days=i), z, -120.0 if i < 7 else -130.0)
     write_day(noise_dir, END, noise.ChannelId("AM", "R0001", "00", "EHN"), -100.0)
+    write_day(noise_dir, END, noise.ChannelId("AM", "R0001", "00", "ENZ"), -70.0)  # RS4D MEMS
     write_day(noise_dir, END - timedelta(days=1), noise.ChannelId("EP", "KIDD", "", "HHZ"),
               -150.0, nseg=3, status="gap")  # fmt: skip
     body = client.get("/api/noise/summary?days=7").json()
     assert body["latest_day"] == END.isoformat()
     rows = {r["sta"]: r for r in body["stations"]}
-    assert set(rows) == {"R0001", "KIDD"}  # verticals only
+    assert len(body["stations"]) == 2 and set(rows) == {"R0001", "KIDD"}  # one vertical each
+    assert rows["R0001"]["cha"] == "EHZ"
     r = rows["R0001"]
     assert r["days_with_data"] == 7 and r["nseg"] == 7 * 47
     assert r["med_db_micro"] == -120.0 and r["trend_db"] == 10.0

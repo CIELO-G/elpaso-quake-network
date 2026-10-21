@@ -82,7 +82,7 @@ def _sensor_type(cha: str, broadband: bool) -> str:
     return "broadband" if broadband else "geophone"
 
 
-# ── 1. summary: one row per station vertical ─────────────────────────
+# ── 1. summary: one row per station (its vertical) ────────────────────
 
 
 @router.get("/api/noise/summary")
@@ -127,7 +127,12 @@ def _build_summary(days: int) -> dict:
     groups: dict[tuple, list] = {}
     for r in rows:
         groups.setdefault((r["net"], r["sta"], r["loc"], r["cha"]), []).append(r)
-    for key in sorted(set(groups) | set(last_days)):
+    keys = sorted(set(groups) | set(last_days))
+    # One row per station: an RS4D has a geophone (EHZ) and a MEMS
+    # accelerometer (ENZ) vertical; the geophone is the noise that matters.
+    has_velocity = {(k[0], k[1]) for k in keys if not noise.is_accelerometer(k[3])}
+    keys = [k for k in keys if not (noise.is_accelerometer(k[3]) and (k[0], k[1]) in has_velocity)]
+    for key in keys:
         net, sta, loc, cha = key
         rs = groups.get(key, [])
         window = [r for r in rs if r["day"] >= first]
