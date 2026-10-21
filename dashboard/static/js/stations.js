@@ -95,7 +95,11 @@ function _stFetchNoiseSummary(force) {
   if (!force && Date.now() - stState.noiseAt < ST_NOISE_TTL) return Promise.resolve(null);
   return fetchJSON('/api/noise/summary?days=7').then(function(d) {
     stState.noise = {};
-    ((d && d.stations) || []).forEach(function(r) { stState.noise[r.sta] = r; });
+    ((d && d.stations) || []).forEach(function(r) {
+      var cur = stState.noise[r.sta];
+      if (cur && r.sensor_type === 'accelerometer' && cur.sensor_type !== 'accelerometer') return;
+      stState.noise[r.sta] = r;
+    });
     stState.noiseAt = Date.now();
     stState.noiseAvailable = true;
     return d;

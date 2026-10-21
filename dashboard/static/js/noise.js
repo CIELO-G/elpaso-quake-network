@@ -14,6 +14,7 @@ var NOISE_BANDS = {
   mid:   { label: '0.2–1 s',    nlnm: -166.9, nhnm: -114.0 },
   micro: { label: '2–10 s',     nlnm: -147.8, nhnm: -102.0 },
 };
+var NOISE_BAR_HEADROOM_DB = 15;
 var NOISE_STATUS_LABEL = { ok: 'OK', dead: 'Dead', clipped: 'Clipped', noisy: 'Noisy', gap: 'Gap' };
 var NOISE_STATUS_PILL  = { ok: 'ok', dead: 'bad', clipped: 'bad', noisy: 'warn', gap: 'unknown' };
 
@@ -295,10 +296,13 @@ function noiseRenderDaily(canvas, data) {
 function noiseBandCell(db, band, valid) {
   var b = NOISE_BANDS[band] || NOISE_BANDS.mid;
   if (db == null || isNaN(db)) return '<span class="ov-dim">—</span>';
-  var t = Math.max(0, Math.min(1, (db - b.nlnm) / (b.nhnm - b.nlnm)));
-  var cls = t > 1 - 1e-6 ? 'nb-high' : t > 0.75 ? 'nb-warn' : '';
-  return '<span class="noise-cell' + (valid === false ? ' is-invalid' : '') + '" title="' + esc(b.label) + ' median ' + db.toFixed(1) + ' dB; bar runs NLNM → NHNM' + (valid === false ? '; below this sensor’s corner, self-noise only' : '') + '">' +
-    '<span class="mono">' + db.toFixed(0) + '</span><i class="nb ' + cls + '"><b style="width:' + (t * 100).toFixed(0) + '%"></b></i></span>';
+  var top = b.nhnm + NOISE_BAR_HEADROOM_DB;
+  var t = Math.max(0, Math.min(1, (db - b.nlnm) / (top - b.nlnm)));
+  var tick = (b.nhnm - b.nlnm) / (top - b.nlnm);
+  var cls = db > b.nhnm ? 'nb-high' : db > b.nhnm - 10 ? 'nb-warn' : '';
+  var rel = db - b.nhnm;
+  return '<span class="noise-cell' + (valid === false ? ' is-invalid' : '') + '" title="' + esc(b.label) + ' median ' + db.toFixed(1) + ' dB, ' + (rel > 0 ? '+' : '') + rel.toFixed(0) + ' dB vs NHNM; bar runs NLNM to NHNM (tick) + ' + NOISE_BAR_HEADROOM_DB + ' dB' + (valid === false ? '; below this sensor’s corner, self-noise only' : '') + '">' +
+    '<span class="mono">' + db.toFixed(0) + '</span><i class="nb ' + cls + '" style="--nh:' + (tick * 100).toFixed(0) + '%"><b style="width:' + (t * 100).toFixed(0) + '%"></b></i></span>';
 }
 function noiseTrendCell(trend) {
   if (trend == null || isNaN(trend)) return '<span class="ov-dim">—</span>';

@@ -1449,7 +1449,8 @@
   .st-actions .st-retire:hover:not(:disabled) { background: var(--red); color: #fff; }
   /* Noise column + drawer section */
   .noise-cell { display: inline-flex; align-items: center; gap: .35rem; }
-  .noise-cell .nb { display: inline-block; width: 40px; height: 5px; background: var(--sel); border-radius: 1px; overflow: hidden; vertical-align: middle; }
+  .noise-cell .nb { position: relative; display: inline-block; width: 40px; height: 5px; background: var(--sel); border-radius: 1px; overflow: hidden; vertical-align: middle; }
+  .noise-cell .nb::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--nh, 80%); width: 1px; background: var(--text); opacity: .6; }
   .noise-cell .nb b { display: block; height: 100%; background: var(--blue); }
   .noise-cell .nb.nb-warn b { background: var(--amber); }
   .noise-cell .nb.nb-high b { background: var(--red); }
