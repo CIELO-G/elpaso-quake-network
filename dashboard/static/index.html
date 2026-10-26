@@ -16,7 +16,7 @@
 <!-- The two faces every screen needs, fetched before the stylesheet asks. -->
 <link rel="preload" href="/static/fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/styles.css?v=1.3.10">
+<link rel="stylesheet" href="/static/styles.css?v=1.3.11">
 </head>
 <body>
 
@@ -591,7 +591,7 @@
     <span class="wv-tools">
       <span class="rv-zoom-readout" id="wv-zoom" title="Drag a span to zoom, Ctrl+wheel about the cursor, double-click or 0 to fit">full window</span>
       <button class="btn-sm" id="wv-zoom-reset" disabled title="Fit the whole window (0)">Fit</button>
-      <button class="btn-sm" id="wv-scale">Per trace</button>
+      <button class="btn-sm" id="wv-scale">Normalized</button>
       <span class="rv-gain-readout" id="wv-gain" title="Gain (↑ ↓)"></span>
     </span>
     <span id="wv-summary" class="wv-summary"></span>
@@ -660,7 +660,7 @@
     <span class="wv-tools">
       <span class="rv-zoom-readout" id="wf-zoom" title="Drag a span to zoom, Ctrl+wheel about the cursor, double-click or 0 to fit">full window</span>
       <button class="btn-sm" id="wf-zoom-reset" disabled title="Fit the whole window (0)">Fit</button>
-      <button class="btn-sm" id="wf-scale">Per trace</button>
+      <button class="btn-sm" id="wf-scale">Normalized</button>
       <span class="rv-gain-readout" id="wf-gain" title="Gain (↑ ↓)"></span>
     </span>
   </div>
@@ -742,8 +742,8 @@
     </div>
     <label class="rv-group-label">Scale</label>
     <div class="seg" role="group" aria-label="Amplitude scale" id="rv-scale">
-      <button class="seg-btn active" data-scale="auto" title="Each trace scaled to its own visible peak (T toggles)">Per trace</button>
-      <button class="seg-btn" data-scale="common" title="One amplitude scale for all traces: true relative amplitudes (T toggles)">Common</button>
+      <button class="seg-btn active" data-scale="auto" title="Normalized: each trace scaled to its own visible peak (T toggles)">Normalized</button>
+      <button class="seg-btn" data-scale="common" title="True amplitude: one scale for all traces, so amplitudes compare between stations (T toggles)">True amplitude</button>
     </div>
     <div class="seg" role="group" aria-label="Gain">
       <button class="seg-btn" id="rv-gain-down" title="Gain down (↓)">&minus;</button>
@@ -836,23 +836,23 @@
 <!-- App scripts: classic scripts sharing one global scope, in dependency order; boot.js last. -->
 <!-- ?v= matches APP_VERSION (app-dialogs.js): bump both on release so a
      normal reload never pairs a fresh page with cached scripts. -->
-<script src="/static/js/theme-chrome.js?v=1.3.10"></script>
-<script src="/static/js/map.js?v=1.3.10"></script>
-<script src="/static/js/util.js?v=1.3.10"></script>
-<script src="/static/js/monitor.js?v=1.3.10"></script>
-<script src="/static/js/pipeline-panels.js?v=1.3.10"></script>
-<script src="/static/js/filters-polling.js?v=1.3.10"></script>
-<script src="/static/js/tabs.js?v=1.3.10"></script>
-<script src="/static/js/helicorder.js?v=1.3.10"></script>
-<script src="/static/js/catalog.js?v=1.3.10"></script>
-<script src="/static/js/waveforms.js?v=1.3.10"></script>
-<script src="/static/js/review.js?v=1.3.10"></script>
-<script src="/static/js/waveviewer.js?v=1.3.10"></script>
-<script src="/static/js/pipeline-control.js?v=1.3.10"></script>
-<script src="/static/js/noise.js?v=1.3.10"></script>
-<script src="/static/js/stations.js?v=1.3.10"></script>
-<script src="/static/js/station-admin.js?v=1.3.10"></script>
-<script src="/static/js/app-dialogs.js?v=1.3.10"></script>
-<script src="/static/js/boot.js?v=1.3.10"></script>
+<script src="/static/js/theme-chrome.js?v=1.3.11"></script>
+<script src="/static/js/map.js?v=1.3.11"></script>
+<script src="/static/js/util.js?v=1.3.11"></script>
+<script src="/static/js/monitor.js?v=1.3.11"></script>
+<script src="/static/js/pipeline-panels.js?v=1.3.11"></script>
+<script src="/static/js/filters-polling.js?v=1.3.11"></script>
+<script src="/static/js/tabs.js?v=1.3.11"></script>
+<script src="/static/js/helicorder.js?v=1.3.11"></script>
+<script src="/static/js/catalog.js?v=1.3.11"></script>
+<script src="/static/js/waveforms.js?v=1.3.11"></script>
+<script src="/static/js/review.js?v=1.3.11"></script>
+<script src="/static/js/waveviewer.js?v=1.3.11"></script>
+<script src="/static/js/pipeline-control.js?v=1.3.11"></script>
+<script src="/static/js/noise.js?v=1.3.11"></script>
+<script src="/static/js/stations.js?v=1.3.11"></script>
+<script src="/static/js/station-admin.js?v=1.3.11"></script>
+<script src="/static/js/app-dialogs.js?v=1.3.11"></script>
+<script src="/static/js/boot.js?v=1.3.11"></script>
 </body>
 </html>

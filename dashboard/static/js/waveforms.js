@@ -539,8 +539,8 @@ function createWaveView(cfg) {
     }
     if (cfg.fitBtn) cfg.fitBtn.disabled = !wv.view;
     if (cfg.scaleBtn) {
-      cfg.scaleBtn.textContent = wv.scale === 'auto' ? 'Per trace' : 'Common';
-      cfg.scaleBtn.title = wv.scale === 'auto' ? 'Each trace scaled to its own peak. Click for one common scale (t).' : 'One amplitude scale for all traces. Click for per-trace scaling (t).';
+      cfg.scaleBtn.textContent = wv.scale === 'auto' ? 'Normalized' : 'True amplitude';
+      cfg.scaleBtn.title = wv.scale === 'auto' ? 'Normalized: each trace scaled to its own peak. Click for true amplitude, one scale for all traces (T).' : 'True amplitude: one scale for all traces. Click to normalize each trace (T).';
     }
     if (cfg.gainEl) { cfg.gainEl.textContent = wv.gain === 1 ? '' : '×' + (wv.gain >= 1 ? wv.gain.toFixed(wv.gain % 1 ? 1 : 0) : wv.gain.toFixed(2)); }
   }

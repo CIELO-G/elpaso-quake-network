@@ -7,10 +7,13 @@
  * Load order is fixed in index.html (definitions first, boot.js last).
  */
 
-var APP_VERSION = '1.3.10';
+var APP_VERSION = '1.3.11';
 
 // Newest first. Keep entries short; this is what Help > About shows.
 var RELEASE_NOTES = [
+  { version: '1.3.11', date: '2026-10-26', items: [
+    'Amplitude scale buttons renamed to the standard terms: Normalized (each trace to its own peak) and True amplitude (one scale for all traces). Same behaviour, T still toggles.',
+  ]},
   { version: '1.3.10', date: '2026-10-20', items: [
     'Basemaps: Topo (Esri World Topographic, relief and contours) on the Monitor and review maps.',
   ]},
@@ -132,9 +135,9 @@ function _fillSystemFacts(el) {
 var SHORTCUTS = [
   ['Catalog', [['↑ ↓  Home End', 'Move between rows'], ['PgUp PgDn', 'Previous / next page'], ['Enter', 'Open on the map'], ['R', 'Open in review mode'], ['W', 'Open waveforms']]],
   ['Stations', [['↑ ↓', 'Move between rows'], ['Enter', 'Select station'], ['H', 'Open its helicorder']]],
-  ['Waveviewer / Waveforms', [['drag', 'Zoom to a span (shows Δt)'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['double-click / 0', 'Fit the whole window'], ['+ / −  ← →', 'Zoom / pan'], ['↑ ↓', 'Gain up / down'], ['T', 'Per-trace / common scale']]],
+  ['Waveviewer / Waveforms', [['drag', 'Zoom to a span (shows Δt)'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['double-click / 0', 'Fit the whole window'], ['+ / −  ← →', 'Zoom / pan'], ['↑ ↓', 'Gain up / down'], ['T', 'Normalized / true amplitude']]],
   ['Review — picking', [['P / S (over a trace)', 'Add a P or S pick at the cursor'], ['D / Delete (over a pick)', 'Delete the pick under the cursor'], ['click / right-click', 'Add P / add S'], ['Shift + click', 'Delete the pick under the cursor'], ['press on a pick', 'Drag it'], ['P S D G Z (off the traces)', 'Switch mode'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo'], ['Delete (pick table)', 'Delete the focused pick']]],
-  ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×, double-click fits'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window'], ['A', 'Align on origin time / on P'], ['T', 'Per-trace / common scale'], ['↑ ↓', 'Gain up / down']]],
+  ['Review — view', [['Z', 'Zoom mode: drag a span, click = 2×, double-click fits'], ['Ctrl + wheel / pinch', 'Zoom about the cursor'], ['Shift + wheel', 'Pan'], ['+ / −', 'Zoom in / out'], ['← →', 'Pan 20 %'], ['0', 'Fit the whole window'], ['A', 'Align on origin time / on P'], ['T', 'Normalized / true amplitude'], ['↑ ↓', 'Gain up / down']]],
   ['Review — decisions', [['R', 'Relocate'], ['c', 'Confirm (as-is when not relocated) and open next'], ['x', 'Reject and open next'], ['n', 'Next unreviewed'], ['Esc', 'Fit, then close']]],
 ];
 
