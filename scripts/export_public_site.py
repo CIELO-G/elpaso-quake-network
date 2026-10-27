@@ -9,6 +9,10 @@ exported (renamed, or no longer confirmed) is removed; data/aliases.json
 maps the old positional ids of exported events to their current ids, so
 links from before the 2026-10-16 id change still open.
 
+meta.json's generated_utc is when the published data last CHANGED: on a
+night where everything else exported byte-identical, the previous stamp
+is kept, so --push finds nothing to commit and the site isn't touched.
+
     python scripts/export_public_site.py           # export only
     python scripts/export_public_site.py --push    # export + commit + push
 
@@ -174,10 +178,14 @@ def export() -> dict:
     (SITE / "data" / "stations.json").write_text(
         json.dumps(pub_stations, separators=(",", ":")))
 
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if not data_changed(SITE):
+        stamp = previous_stamp(SITE / "data" / "meta.json") or stamp
+
     n_blast = sum(1 for r in catalog_rows if r["event_type"] == "quarry_blast")
     n_eq = sum(1 for r in catalog_rows if r["event_type"] == "earthquake")
     meta_out = {
-        "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_utc": stamp,
         "n_events": len(catalog_rows),
         "n_quarry_blasts": n_blast,
         "n_earthquakes": n_eq,
@@ -187,6 +195,25 @@ def export() -> dict:
     return meta_out
 
 
+def data_changed(site: Path) -> bool:
+    """True if anything under data/ other than meta.json differs from the
+    site repo's last commit. Without git we can't tell, so assume yes."""
+    if not (site / ".git").exists():
+        return True
+    out = subprocess.run(
+        ["git", "-C", str(site), "status", "--porcelain", "--", "data",
+         ":(exclude)data/meta.json"],
+        capture_output=True, text=True)
+    return out.returncode != 0 or bool(out.stdout.strip())
+
+
+def previous_stamp(meta_path: Path) -> str | None:
+    try:
+        return json.loads(meta_path.read_text())["generated_utc"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def push() -> None:
     if not (SITE / ".git").exists():
         print("site repo has no .git — skipping push")
@@ -194,7 +221,15 @@ def push() -> None:
     subprocess.run(["git", "-C", str(SITE), "add", "-A"], check=True)
     diff = subprocess.run(["git", "-C", str(SITE), "diff", "--cached", "--quiet"])
     if diff.returncode == 0:
-        print("no site changes to publish")
+        # a commit from a night whose push failed still needs to go out
+        ahead = subprocess.run(
+            ["git", "-C", str(SITE), "rev-list", "--count", "@{u}..HEAD"],
+            capture_output=True, text=True)
+        if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
+            subprocess.run(["git", "-C", str(SITE), "push", "-q"], check=True)
+            print("site pushed (earlier commit)")
+        else:
+            print("no site changes to publish")
         return
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     subprocess.run(["git", "-C", str(SITE), "commit", "-q", "-m",
