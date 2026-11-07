@@ -1443,5 +1443,26 @@
         "frequency_hz": 5.0
       }
     }
+  },
+  {
+    "network": "AM",
+    "station": "RBCD4",
+    "location": "00",
+    "channels": "EH?",
+    "latitude": 31.74775,
+    "longitude": -106.47024,
+    "elevation_m": 1129.8,
+    "sample_rate_hz": 100.0,
+    "start_date": "2026-11-06",
+    "model": "RS3D",
+    "instrument": {
+      "geophone": {
+        "channels": "EH?",
+        "sensitivity": 360000000.0,
+        "input_units": "M/S",
+        "output_units": "COUNTS",
+        "frequency_hz": 5.0
+      }
+    }
   }
 ]
