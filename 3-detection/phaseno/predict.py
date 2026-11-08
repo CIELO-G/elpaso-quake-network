@@ -515,6 +515,22 @@ def process_day(day_dir: Path, stations: list[dict], out_csv: Path,
     return len(picks)
 
 
+def load_station_list(path: Path) -> list[dict]:
+    """stations.json with exact positions from stations.local.json beside it.
+
+    The same merge as lib.config.apply_local_overrides, repeated here because
+    this script runs in the PhaseNO environment without the pipeline's lib.
+    """
+    stations = json.loads(Path(path).read_text())
+    local = Path(path).with_name("stations.local.json")
+    if local.exists():
+        over = json.loads(local.read_text())
+        stations = [{**s, **{k: v for k, v in over.get(f"{s['network']}.{s['station']}", {}).items()
+                             if k in ("latitude", "longitude", "elevation_m")}}
+                    for s in stations]
+    return stations
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -542,7 +558,7 @@ def main(argv=None) -> int:
                     p_threshold=a.p_threshold, s_threshold=a.s_threshold,
                     highpass_hz=a.highpass, dis_range_km=a.dis_range_km,
                     input_units=a.input_units)
-    stations = json.load(open(a.stations))
+    stations = load_station_list(a.stations)
     try:
         process_day(a.day_dir, stations, a.out, params)
     except DayError as exc:

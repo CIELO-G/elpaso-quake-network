@@ -23,6 +23,7 @@ from lib.constants import (  # noqa: E402  (path setup above)
     CONTINUOUS_LAG_HOURS,
     PIPELINE_START_DATE_ISO,
 )
+from lib.config import LOCAL_OVERRIDES_NAME, apply_local_overrides  # noqa: E402
 from lib.event_ids import ALIASES_FILENAME, read_aliases  # noqa: E402
 from lib.models import channel_layout  # noqa: E402
 
@@ -70,15 +71,17 @@ _stations_cache_mtime: float | None = None
 
 
 def load_stations() -> list:
-    """Return the dashboard-shaped station list, reloaded when stations.json changes."""
+    """Return the dashboard-shaped station list, reloaded when stations.json
+    or stations.local.json changes."""
     global _stations_cache, _stations_cache_mtime
     if not STATIONS_FILE.exists():
         _stations_cache, _stations_cache_mtime = [], None
         return _stations_cache
-    mtime = STATIONS_FILE.stat().st_mtime
+    local = STATIONS_FILE.with_name(LOCAL_OVERRIDES_NAME)
+    mtime = (STATIONS_FILE.stat().st_mtime, local.stat().st_mtime if local.exists() else None)
     if _stations_cache is not None and mtime == _stations_cache_mtime:
         return _stations_cache
-    raw = json.loads(STATIONS_FILE.read_text())
+    raw = apply_local_overrides(json.loads(STATIONS_FILE.read_text()), STATIONS_FILE)
     _stations_cache_mtime = mtime
     _stations_cache = [
         {

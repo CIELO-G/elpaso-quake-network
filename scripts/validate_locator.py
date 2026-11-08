@@ -28,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from lib.config import apply_local_overrides  # noqa: E402
 from lib.location import (  # noqa: E402
     DEFAULT_WEST_TEXAS_MODEL,
     GridSearchLocator,
@@ -95,7 +96,7 @@ def load_event_day_picks(cat: dict) -> tuple[list[dict], Path]:
 
 def load_stations() -> list[Station]:
     with STATIONS_PATH.open() as f:
-        raw = json.load(f)
+        raw = apply_local_overrides(json.load(f), STATIONS_PATH)
     stations: list[Station] = []
     for entry in raw:
         sid = f"{entry['network']}.{entry['station']}"

@@ -38,6 +38,7 @@ PROC = REPO / "output" / "2-processed"
 
 sys.path.insert(0, str(REPO))
 
+from lib.config import apply_local_overrides  # noqa: E402
 from lib.event_ids import ALIASES_FILENAME, read_aliases  # noqa: E402
 
 WAVE_SECONDS_MAX = 45.0
@@ -103,8 +104,11 @@ def export() -> dict:
 
     cat = pd.read_csv(REPO / "output/5-catalog/catalog.csv")
     asg = pd.read_csv(REPO / "output/5-catalog/assignments.csv")
+    # Two views of the stations: distances use the exact positions, but the
+    # station list the site publishes keeps the public (rounded) ones, so
+    # hosts' surveyed positions never leave this machine.
     stations = json.load(open(REPO / "stations.json"))
-    sta_by_code = {s["station"]: s for s in stations}
+    sta_by_code = {s["station"]: s for s in apply_local_overrides(stations, REPO / "stations.json")}
 
     conf = cat[cat.review_status == "confirmed"].copy()
     conf = conf.sort_values("time", ascending=False)

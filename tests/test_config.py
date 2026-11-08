@@ -11,7 +11,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from lib.config import load_config, load_stations
+from lib.config import apply_local_overrides, load_config, load_stations
 
 
 class TestLoadConfig:
@@ -103,3 +103,36 @@ class TestLoadStations:
         )
         with pytest.raises(ValueError, match="longitude"):
             load_stations(path)
+
+
+class TestLocalOverrides:
+    """stations.local.json: exact positions kept out of the public repo."""
+
+    def test_no_file_is_a_no_op(self, sample_stations_json):
+        raw = json.loads(Path(sample_stations_json).read_text())
+        assert load_stations(sample_stations_json) == raw
+
+    def test_position_overridden(self, sample_stations_json):
+        path = Path(sample_stations_json)
+        path.with_name("stations.local.json").write_text(json.dumps(
+            {"AM.R0F2D": {"latitude": 31.6501, "longitude": -106.4612, "elevation_m": 1200.0}}))
+        by = {s["station"]: s for s in load_stations(path)}
+        assert (by["R0F2D"]["latitude"], by["R0F2D"]["longitude"], by["R0F2D"]["elevation_m"]) \
+            == (31.6501, -106.4612, 1200.0)
+
+    def test_only_position_keys_and_no_mutation(self, sample_stations_json):
+        path = Path(sample_stations_json)
+        path.with_name("stations.local.json").write_text(json.dumps(
+            {"AM.R0F2D": {"latitude": 31.6501, "station": "XXXX", "end_date": "2020-01-01"}}))
+        raw = json.loads(path.read_text())
+        before = json.dumps(raw)
+        out = apply_local_overrides(raw, path)
+        assert out[0]["station"] == "R0F2D" and "end_date" not in out[0]
+        assert out[0]["latitude"] == 31.6501
+        assert json.dumps(raw) == before   # stations.json content left untouched
+
+    def test_unknown_station_warns(self, sample_stations_json, capsys):
+        path = Path(sample_stations_json)
+        path.with_name("stations.local.json").write_text(json.dumps({"AM.NOPE1": {"latitude": 31.0}}))
+        load_stations(path)
+        assert "AM.NOPE1" in capsys.readouterr().err

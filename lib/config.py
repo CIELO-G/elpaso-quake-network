@@ -58,8 +58,43 @@ def load_config(path: str | Path, defaults: dict[str, Any] | None = None) -> dic
     return config
 
 
+# Surveyed station positions that must not be published. stations.json (in
+# the public repo) keeps the positions the operators publish, which for
+# Raspberry Shakes are rounded to ~1 km for the hosts' privacy; this file,
+# next to it and gitignored, maps "NET.STA" to the exact values. Only
+# position keys can be overridden.
+LOCAL_OVERRIDES_NAME = "stations.local.json"
+_OVERRIDE_KEYS = ("latitude", "longitude", "elevation_m")
+
+
+def apply_local_overrides(stations: list[dict[str, Any]], path: str | Path) -> list[dict[str, Any]]:
+    """Return ``stations`` with exact positions from stations.local.json applied.
+
+    ``path`` is the stations.json the list came from; the override file is
+    looked for beside it. Entries are copied, never edited in place, so a
+    caller that writes stations.json back cannot leak the exact positions.
+    """
+    local = Path(path).with_name(LOCAL_OVERRIDES_NAME)
+    if not local.exists():
+        return stations
+    overrides = json.loads(local.read_text())
+    known = {f"{s['network']}.{s['station']}" for s in stations}
+    for code in sorted(set(overrides) - known):
+        print(f"  WARNING: {LOCAL_OVERRIDES_NAME}: {code} is not in {Path(path).name}", file=sys.stderr)
+    out = []
+    for s in stations:
+        o = overrides.get(f"{s['network']}.{s['station']}")
+        if o:
+            s = {**s, **{k: o[k] for k in _OVERRIDE_KEYS if k in o}}
+        out.append(s)
+    return out
+
+
 def load_stations(path: str | Path) -> list[dict[str, Any]]:
     """Load and validate the station list from a JSON file.
+
+    Exact positions from stations.local.json, if present beside it, are
+    applied (see apply_local_overrides).
 
     Parameters
     ----------
@@ -83,7 +118,7 @@ def load_stations(path: str | Path) -> list[dict[str, Any]]:
         raise FileNotFoundError(f"Stations file not found: {path}")
 
     with open(path) as f:
-        stations = json.load(f)
+        stations = apply_local_overrides(json.load(f), path)
 
     # Run validation (raises StationValidationError for critical issues)
     warnings = validate_stations(stations)

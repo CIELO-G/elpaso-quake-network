@@ -91,3 +91,16 @@ def test_all_station_fanout_skips_stations_not_active_that_day(tmp_path, monkeyp
     wf._build_traces_for_window(tmp_path, t1, t1 + 30, channel="EHZ", max_samples=100, freqmin=None,
                                 freqmax=None, spectrogram=False, picks_by_station={}, include_amplitude=False)
     assert {(n, s) for n, s, _ in seen} == {("AM", "R1111")}
+
+
+def test_exact_positions_from_local_file_and_reload_on_change(tmp_path, monkeypatch):
+    f = tmp_path / "stations.json"
+    f.write_text(json.dumps([_entry("AAAA1")]))
+    local = tmp_path / "stations.local.json"
+    monkeypatch.setattr(deps, "STATIONS_FILE", f)
+    monkeypatch.setattr(deps, "_stations_cache", None)
+    monkeypatch.setattr(deps, "_stations_cache_mtime", None)
+    assert load_stations()[0]["latitude"] == 31.8
+    local.write_text(json.dumps({"AM.AAAA1": {"latitude": 31.8123}}))
+    assert load_stations()[0]["latitude"] == 31.8123
+    assert json.loads(f.read_text())[0]["latitude"] == 31.8   # public file untouched
