@@ -48,3 +48,8 @@ Thumbs.db
 
 # PhaseNO checkpoint (38 MB binary) — kept out of git; backed up on the RAID with output/
 /3-detection/phaseno/models/
+
+# Personal notes and docs: kept on this machine, not published
+/STATUS.md
+/RUNBOOK.md
+/docs/

@@ -68,7 +68,7 @@ Dependencies: `obspy`, `pyyaml`, `pytorch`, `pyproj` (conda-forge), `xdas`, `GaM
 
 ## Stations
 
-Use `python scripts/add_station.py add ...` (or `retire`) — it validates the entry, checks the FDSN server and rebuilds the NLLoc grids; see `RUNBOOK.md`. The file is `stations.json` at the project root. This file is shared across all pipeline steps. The network includes three station types:
+Use `python scripts/add_station.py add ...` (or `retire`) — it validates the entry, checks the FDSN server and rebuilds the NLLoc grids. The file is `stations.json` at the project root. This file is shared across all pipeline steps. The network includes three station types:
 
 | Type | Model | Channels | Detection mode |
 |------|-------|----------|----------------|
@@ -322,7 +322,7 @@ Each event gets an ID like `ep20260101T103653`:
 
 The ID never changes: a rebuild gives every re-found event its old ID. IDs issued before
 2026-10-16 were positional (`ep20260101-0007`) and were migrated;
-`output/5-catalog/id_aliases.csv` maps old to new (see RUNBOOK "Event ids").
+`output/5-catalog/id_aliases.csv` maps old to new.
 
 ### Output Format
 
