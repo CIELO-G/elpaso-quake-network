@@ -65,8 +65,11 @@ jobs:
       - name: Install dependencies
         # scikit-learn: 4-association/associate.py imports it at module level
         # (GaMMA compatibility shim), and two tests import that module.
+        # pandas is pinned to the production version (environment.yml).
+        # pandas 3 parses times at microsecond resolution, which breaks the
+        # int64 -> seconds conversion in lib/regional.py.
         run: |
-          pip install pyyaml obspy pandas numpy pyproj scikit-learn fastapi uvicorn httpx pytest pytest-cov
+          pip install pyyaml obspy "pandas==2.2.3" numpy pyproj scikit-learn fastapi uvicorn httpx pytest pytest-cov
 
       - name: Run tests
         run: |
