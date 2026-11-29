@@ -63,8 +63,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
+        # scikit-learn: 4-association/associate.py imports it at module level
+        # (GaMMA compatibility shim), and two tests import that module.
         run: |
-          pip install pyyaml obspy pandas numpy pyproj fastapi uvicorn httpx pytest pytest-cov
+          pip install pyyaml obspy pandas numpy pyproj scikit-learn fastapi uvicorn httpx pytest pytest-cov
 
       - name: Run tests
         run: |
