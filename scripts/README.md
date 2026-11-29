@@ -1,6 +1,6 @@
 # Pipeline scripts
 
-Utilities that complement the 5-stage pipeline. Run from the project root with the `elpaso-quake` conda env active.
+Utilities that complement the pipeline. Run from the project root with the `elpaso-quake` conda env active.
 
 | Script | Purpose |
 |---|---|
